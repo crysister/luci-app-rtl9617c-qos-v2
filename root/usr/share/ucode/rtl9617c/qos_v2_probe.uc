@@ -269,6 +269,66 @@ export function parse_shaper(text) {
 };
 
 /**
+ * Parse /sys/kernel/debug/rtl9617c_te/port_policer.
+ */
+export function parse_port_policer(text) {
+	let out = {
+		available: text != null && trim(text) != '',
+		l2te_pol_en: false,
+		l3te_pol_en: false,
+		pol_cfg_9180: '',
+		fe_pol_cfg_30ac: '',
+		pol3_cfg_9184: '',
+		ports: [],
+		by_dev: {}
+	};
+	if (!out.available)
+		return out;
+
+	for (let line in split(text, '\n')) {
+		let s = trim(line);
+		if (s == '')
+			continue;
+		let gm = match(s, /^l2te_glb=0x[0-9a-fA-F]+\s+\(pol_en=([01])\)\s+l3te_glb=0x[0-9a-fA-F]+\s+\(pol_en=([01])\)/);
+		if (gm != null) {
+			out.l2te_pol_en = gm[1] == '1';
+			out.l3te_pol_en = gm[2] == '1';
+			let c9 = match(s, /pol_cfg_9180=(0x[0-9a-fA-F]+)/);
+			let c3 = match(s, /fe_pol_cfg_30ac=(0x[0-9a-fA-F]+)/);
+			let p3 = match(s, /pol3_cfg_9184=(0x[0-9a-fA-F]+)/);
+			if (c9 != null) out.pol_cfg_9180 = c9[1];
+			if (c3 != null) out.fe_pol_cfg_30ac = c3[1];
+			if (p3 != null) out.pol3_cfg_9184 = p3[1];
+			continue;
+		}
+		let pm = match(s, /^port\[([0-9]+)\]\s+dev=(\S+)\s+active=([01])/);
+		if (pm != null) {
+			let l2m = match(s, /l2te\(type=([0-9]+)\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\)/);
+			let l3m = match(s, /l3te\(type=([0-9]+)\s+cir=([0-9]+)kbps\s+pir=([0-9]+)kbps\s+cbs=([0-9]+)\)/);
+			let p3s = match(s, /\bpol3_slot=([0-9]+)/);
+			let rec = {
+				port: +pm[1],
+				dev: pm[2],
+				active: pm[3] == '1',
+				l2te_type: l2m ? +l2m[1] : 0,
+				l2te_cir_kbps: l2m ? +l2m[2] : 0,
+				l2te_pir_kbps: l2m ? +l2m[3] : 0,
+				l2te_cbs: l2m ? +l2m[4] : 0,
+				l3te_type: l3m ? +l3m[1] : 0,
+				l3te_cir_kbps: l3m ? +l3m[2] : 0,
+				l3te_pir_kbps: l3m ? +l3m[3] : 0,
+				l3te_cbs: l3m ? +l3m[4] : 0,
+				pol3_slot: p3s ? +p3s[1] : 0
+			};
+			push(out.ports, rec);
+			out.by_dev[rec.dev] = rec;
+		}
+	}
+
+	return out;
+};
+
+/**
  * Parse `ip neigh show` output into bidirectional IP <-> MAC lookup tables.
  */
 export function parse_ip_neigh(text) {
@@ -603,6 +663,7 @@ export function analyze_qos_probe(ctx) {
 	let te_flow = ctx.te_flow || qos.parse_te_flow(null);
 	let audit_mib = ctx.audit_mib || qos.parse_audit_mib(null);
 	let shaper = ctx.shaper || parse_shaper(null);
+	let port_policer = ctx.port_policer || parse_port_policer(null);
 	let dpi_status = ctx.dpi_status || { available: false };
 	let nft_forward = ctx.nft_forward || parse_nft_forward(null);
 	let ct_offload = ctx.ct_offload || { available: false, total: 0, offloaded: 0, sw_only: 0, by_ip: {}, by_mac: {} };
@@ -948,10 +1009,13 @@ export function analyze_qos_probe(ctx) {
 			`${length(audit_limited)} active rate-limited POL2 group(s), audit_enabled=${audit_mib.enabled ? 1 : 0}`);
 	}
 
-	/* 9. Port shaper & tc qdisc sanity */
+	/* 9. Port shaper, ingress policer & tc qdisc sanity */
 	let port_reports = [];
 	let noop_ports = [];
 	let shaper_mismatch = [];
+	let policer_legacy_fe = [];
+	let policer_mismatch = [];
+	let policer_active_cnt = 0;
 	let uci_port_by_dev = {};
 	for (let p in uci_ports) {
 		if (p.device)
@@ -960,6 +1024,8 @@ export function analyze_qos_probe(ctx) {
 	let all_devs = {};
 	for (let sp in shaper.ports)
 		all_devs[sp.dev] = true;
+	for (let pp in port_policer.ports)
+		all_devs[pp.dev] = true;
 	for (let dev, _ in tc_qdiscs)
 		all_devs[dev] = true;
 	for (let dev, _ in uci_port_by_dev)
@@ -968,9 +1034,14 @@ export function analyze_qos_probe(ctx) {
 	let sorted_devs = sort(keys(all_devs));
 	for (let dev in sorted_devs) {
 		let sp = shaper.by_dev[dev] || null;
+		let pp = port_policer.by_dev[dev] || null;
 		let tc = tc_qdiscs[dev] || null;
 		let up = uci_port_by_dev[dev] || null;
-		let uci_shaper_kbps = (up && qos.is_truthy(up.enabled ?? '1')) ? (qos.parse_uint(up.shaper_kbps ?? '0', 0, 10000000) || 0) : 0;
+		let port_en = (up && qos.is_truthy(up.enabled ?? '1'));
+		let uci_shaper_kbps = port_en ? (qos.parse_uint(up.shaper_kbps ?? '0', 0, 10000000) || 0) : 0;
+		let uci_ingress_kbps = (port_en && qos.is_truthy(up.ingress_enable ?? '0'))
+			? (qos.parse_uint(up.ingress_cir_kbps ?? '0', 1, 32767999) || 0)
+			: 0;
 
 		let root_kind = tc ? (tc.root_kind || tc.mode || 'none') : 'unknown';
 		if (root_kind == 'noop')
@@ -984,6 +1055,22 @@ export function analyze_qos_probe(ctx) {
 				push(shaper_mismatch, `${dev} (uci=${uci_shaper_kbps}kbps hw=${hw_rate}kbps tc=${tc_rate}kbps)`);
 		}
 
+		if (uci_ingress_kbps > 0) {
+			if (!port_policer.available) {
+				if (fe_state.enabled)
+					push(policer_legacy_fe, `${dev} (${uci_ingress_kbps}kbps)`);
+			} else {
+				let l3_ok = (port_policer.l3te_pol_en && pp != null && pp.l3te_type > 0 && pp.l3te_cir_kbps > 0);
+				let hw_ig = l3_ok ? pp.l3te_cir_kbps : 0;
+				if (!l3_ok || hw_ig < uci_ingress_kbps * 0.85 || hw_ig > uci_ingress_kbps * 1.15)
+					push(policer_mismatch, `${dev} (uci=${uci_ingress_kbps}kbps l3te=${hw_ig}kbps l3_en=${port_policer.l3te_pol_en ? 1 : 0})`);
+				else
+					policer_active_cnt++;
+			}
+		} else if (pp != null && pp.l3te_type > 0 && port_policer.l3te_pol_en) {
+			policer_active_cnt++;
+		}
+
 		push(port_reports, {
 			dev,
 			root_qdisc: root_kind,
@@ -992,7 +1079,12 @@ export function analyze_qos_probe(ctx) {
 			l2te_st: sp ? sp.l2te_st : 0,
 			l2te_kbps: sp ? sp.l2te_kbps : 0,
 			l3te_dq_st: sp ? sp.l3te_dq_st : 0,
-			l3te_dq_kbps: sp ? sp.l3te_dq_kbps : 0
+			l3te_dq_kbps: sp ? sp.l3te_dq_kbps : 0,
+			uci_ingress_kbps,
+			l2te_pol_type: pp ? pp.l2te_type : 0,
+			l2te_pol_kbps: pp ? pp.l2te_cir_kbps : 0,
+			l3te_pol_type: pp ? pp.l3te_type : 0,
+			l3te_pol_kbps: pp ? pp.l3te_cir_kbps : 0
 		});
 	}
 
@@ -1007,6 +1099,19 @@ export function analyze_qos_probe(ctx) {
 	} else if (length(port_reports) > 0) {
 		add_check('port_qdisc', 'pass', 'Port shaper & qdisc',
 			`${length(port_reports)} port(s) checked, l2te_en=${shaper.l2te_shaper_en ? 1 : 0} l3te_en=${shaper.l3te_shaper_en ? 1 : 0}`);
+	}
+
+	if (length(policer_legacy_fe) > 0) {
+		add_check('port_ingress_policer', 'warn', 'Port ingress policer (L3TE)',
+			`FE enabled on legacy kernel (no port_policer debugfs); L2TE is bypassed on: ${join(', ', policer_legacy_fe)}`,
+			'Update the RTL9617C kernel driver so port ingress policing programs L3TE POL3 / L3TE_POL_PORT alongside L2TE_POL_PORT.');
+	} else if (length(policer_mismatch) > 0) {
+		add_check('port_ingress_policer', 'warn', 'Port ingress policer UCI/HW sync',
+			`Mismatch: ${join('; ', policer_mismatch)}`,
+			'Re-apply QoS v2 port configuration and verify /sys/kernel/debug/rtl9617c_te/port_policer.');
+	} else if (policer_active_cnt > 0) {
+		add_check('port_ingress_policer', 'pass', 'Port ingress policer (L3TE+L2TE)',
+			`${policer_active_cnt} active port policer(s), l2te_pol_en=${port_policer.l2te_pol_en ? 1 : 0} l3te_pol_en=${port_policer.l3te_pol_en ? 1 : 0}`);
 	}
 
 	let overall = 'ok';
@@ -1147,13 +1252,13 @@ export function format_probe_report(rep, opts) {
 		}
 	}
 
-	/* Port shaper / qdisc summary */
+	/* Port shaper / ingress policer / qdisc summary */
 	if (length(rep.ports) > 0) {
 		push(lines, '');
-		push(lines, '-- NI Ports & Shapers --');
-		push(lines, '  Dev    Qdisc   UCI(kbps)   L2TE(kbps)  L3TE_DQ(kbps)  TC_TBF(kbps)');
+		push(lines, '-- NI Ports, Shapers & Ingress Policers --');
+		push(lines, '  Dev    Qdisc   EG_UCI      L2TE_SHP    L3TE_DQ       TC_TBF       IG_UCI      IG_L3TE');
 		for (let p in rep.ports) {
-			push(lines, `  ${pad_r(p.dev, 6)} ${pad_r(p.root_qdisc, 7)} ${pad_l(p.uci_shaper_kbps, 9)}   ${pad_l(p.l2te_kbps, 10)}  ${pad_l(p.l3te_dq_kbps, 13)}  ${pad_l(p.tc_tbf_kbps, 12)}`);
+			push(lines, `  ${pad_r(p.dev, 6)} ${pad_r(p.root_qdisc, 7)} ${pad_l(p.uci_shaper_kbps, 9)}   ${pad_l(p.l2te_kbps, 10)}  ${pad_l(p.l3te_dq_kbps, 12)}  ${pad_l(p.tc_tbf_kbps, 11)}  ${pad_l(p.uci_ingress_kbps || 0, 10)}  ${pad_l(p.l3te_pol_kbps || 0, 10)}`);
 		}
 	}
 

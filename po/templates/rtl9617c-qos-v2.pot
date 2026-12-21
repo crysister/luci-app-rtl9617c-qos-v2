@@ -4029,3 +4029,21 @@ msgstr ""
 
 msgid "Device Behavior Audit Detail (Gantt Chart)"
 msgstr ""
+
+msgid "HW Police %s (L3TE+L2TE)"
+msgstr ""
+
+msgid "Bypassed by FE · update kernel"
+msgstr ""
+
+msgid "Kernel Update Needed for Full HW Offload"
+msgstr ""
+
+msgid "Legacy kernel detected (Ingress Policer):"
+msgstr ""
+
+msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/port_policer. When FE hardware offload is enabled, NI RX bypasses L2TE directly into L3FE, so LAN port ingress policing requires updating the RTL9617C kernel driver with L3TE POL3/Port policer support."
+msgstr ""
+
+msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
+msgstr ""

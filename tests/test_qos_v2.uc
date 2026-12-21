@@ -1058,6 +1058,19 @@ let p_shaper = probe.parse_shaper(join('\n', [
 assert_eq('probe_shaper_en', p_shaper.l3te_shaper_en, true);
 assert_eq('probe_shaper_lan1_rate', p_shaper.by_dev['lan1'].l3te_dq_kbps, 950000);
 
+let p_policer = probe.parse_port_policer(join('\n', [
+	'l2te_glb=0x07000001 (pol_en=1) l3te_glb=0x0200005d (pol_en=1) pol_cfg_9180=0x00001f1f fe_pol_cfg_30ac=0x00000300 pol3_cfg_9184=0x00000502',
+	'port[6] dev=lan1 active=1 l2te(type=2 cir=50000kbps pir=50000kbps cbs=256) l3te(type=2 cir=50000kbps pir=50000kbps cbs=256) pol3_slot=7',
+	'port[7] dev=pon0 active=0 l2te(type=0 cir=0kbps pir=0kbps cbs=0) l3te(type=0 cir=0kbps pir=0kbps cbs=0)'
+]));
+assert_eq('probe_port_policer_avail', p_policer.available, true);
+assert_eq('probe_port_policer_l2_en', p_policer.l2te_pol_en, true);
+assert_eq('probe_port_policer_l3_en', p_policer.l3te_pol_en, true);
+assert_eq('probe_port_policer_pol3_cfg', p_policer.pol3_cfg_9184, '0x00000502');
+assert_eq('probe_port_policer_lan1_l3_cir', p_policer.by_dev['lan1'].l3te_cir_kbps, 50000);
+assert_eq('probe_port_policer_lan1_pol3_slot', p_policer.by_dev['lan1'].pol3_slot, 7);
+assert_eq('probe_port_policer_pon0_idle', p_policer.by_dev['pon0'].l3te_type, 0);
+
 let p_neigh = probe.parse_ip_neigh(join('\n', [
 	'192.168.2.50 dev br-lan lladdr AA:BB:CC:DD:EE:01 REACHABLE',
 	'192.168.2.99 dev br-lan FAILED'
@@ -1187,6 +1200,53 @@ assert_eq('probe_rep_proxy_status', rep_proxy.status, 'warn');
 let sw_chk = filter(rep_proxy.checks, (c) => c.id == 'offload_bypass')[0];
 assert_eq('probe_rep_proxy_warn', sw_chk.level, 'warn');
 assert_true('probe_rep_proxy_fakeip', index(sw_chk.detail, 'fake-ip=2') >= 0);
+
+/* 19e. Port ingress policer diagnostics: L3TE+L2TE pass vs legacy FE warn vs mismatch warn */
+let rep_ig_ok = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_ok,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	shaper: p_shaper,
+	port_policer: p_policer,
+	nft_forward: p_nft_ok,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }],
+	uci_ports: [{ enabled: '1', device: 'lan1', shaper_kbps: '950000', ingress_enable: '1', ingress_cir_kbps: '50000' }]
+});
+assert_eq('probe_ig_ok_status', rep_ig_ok.status, 'ok');
+assert_eq('probe_ig_ok_check', filter(rep_ig_ok.checks, (c) => c.id == 'port_ingress_policer')[0].level, 'pass');
+
+let rep_ig_legacy = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_ok,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	shaper: p_shaper,
+	nft_forward: p_nft_ok,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }],
+	uci_ports: [{ enabled: '1', device: 'lan1', shaper_kbps: '950000', ingress_enable: '1', ingress_cir_kbps: '50000' }]
+});
+assert_eq('probe_ig_legacy_status', rep_ig_legacy.status, 'warn');
+let ig_leg_chk = filter(rep_ig_legacy.checks, (c) => c.id == 'port_ingress_policer')[0];
+assert_eq('probe_ig_legacy_warn', ig_leg_chk.level, 'warn');
+assert_true('probe_ig_legacy_names_lan1', index(ig_leg_chk.detail, 'lan1') >= 0);
+
+let rep_ig_mismatch = probe.analyze_qos_probe({
+	fe_state: p_fe_st,
+	fe_flows: p_flows_ok,
+	hostpol: p_hp1,
+	te_flow: p_tf1,
+	shaper: p_shaper,
+	port_policer: p_policer,
+	nft_forward: p_nft_ok,
+	uci_global: { enabled: '1' },
+	uci_hosts: [{ enabled: '1', mac: 'aa:bb:cc:dd:ee:01', ingress_kbps: '10000', egress_kbps: '50000' }],
+	uci_ports: [{ enabled: '1', device: 'lan1', shaper_kbps: '950000', ingress_enable: '1', ingress_cir_kbps: '100000' }]
+});
+assert_eq('probe_ig_mismatch_status', rep_ig_mismatch.status, 'warn');
+assert_eq('probe_ig_mismatch_warn', filter(rep_ig_mismatch.checks, (c) => c.id == 'port_ingress_policer')[0].level, 'warn');
 
 /* 19e. FE disabled + UCI host missing in HW + qdisc noop -> FAIL */
 let rep_broken = probe.analyze_qos_probe({

@@ -4058,3 +4058,21 @@ msgstr "甘特图"
 
 msgid "Device Behavior Audit Detail (Gantt Chart)"
 msgstr "单设备行为审计明细（甘特图）"
+
+msgid "HW Police %s (L3TE+L2TE)"
+msgstr "硬件入口限速 %s（L3TE+L2TE）"
+
+msgid "Bypassed by FE · update kernel"
+msgstr "已被 FE 绕过 · 需更新内核"
+
+msgid "Kernel Update Needed for Full HW Offload"
+msgstr "需更新内核以启用完整硬件卸载"
+
+msgid "Legacy kernel detected (Ingress Policer):"
+msgstr "检测到旧版内核（端口入口限速）："
+
+msgid "Current kernel does not expose /sys/kernel/debug/rtl9617c_te/port_policer. When FE hardware offload is enabled, NI RX bypasses L2TE directly into L3FE, so LAN port ingress policing requires updating the RTL9617C kernel driver with L3TE POL3/Port policer support."
+msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/port_policer。开启 FE 硬件加速后，NI 接收流量会绕过 L2TE 直入 L3FE，因此 LAN 端口上行入口限速需要更新包含 L3TE POL3/Port 限速支持的 RTL9617C 内核驱动。"
+
+msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
+msgstr "硬件端口入口限速（L3TE POL3/Port + L2TE）：开启 FE 硬件加速时仍对 LAN 端口上行流量生效，同时支持 pon0 入口限速。"

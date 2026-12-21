@@ -4,6 +4,7 @@
 import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, readlink, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
+import { parse_fe_state, parse_port_policer } from 'rtl9617c.qos_v2_probe';
 import * as auditlog from 'rtl9617c.qos_v2_syslog';
 import * as auditnas from 'rtl9617c.qos_v2_nas';
 
@@ -158,10 +159,11 @@ function read_port_eee(ethtool, dev) {
 	};
 }
 
-function inspect_ni_ports() {
+function inspect_ni_ports(port_policer) {
 	let ports = qos.discover_ni_ports();
 	let tc = tc_bin();
 	let ethtool = ethtool_bin();
+	let pp = port_policer || parse_port_policer(readfile(qos.te_file('port_policer')));
 	for (let port in ports) {
 		port.eee = read_port_eee(ethtool, port.device);
 		if (tc == null) {
@@ -178,11 +180,29 @@ function inspect_ni_ports() {
 
 		port.egress_info = qos.parse_tc_qdisc(qdisc);
 
+		let hw_pol = pp.by_dev[port.device] || null;
+		let l3te_active = !!(pp.available && pp.l3te_pol_en && hw_pol != null && hw_pol.l3te_type > 0);
+		let l2te_active = !!(pp.available && pp.l2te_pol_en && hw_pol != null && hw_pol.l2te_type > 0);
 		let pol_m = match(flt, /police [^\n]*rate ([^ \t\n]+)[^\n]*burst ([^ \t\n]+)/);
 		if (pol_m != null) {
-			port.ingress_info = { mode: 'police', rate: pol_m[1], burst: pol_m[2], in_hw: index(flt, 'in_hw') >= 0 };
+			port.ingress_info = {
+				mode: 'police',
+				rate: pol_m[1],
+				burst: pol_m[2],
+				in_hw: index(flt, 'in_hw') >= 0,
+				l3te_active,
+				l3te_cir_kbps: hw_pol ? hw_pol.l3te_cir_kbps : 0,
+				l2te_active,
+				l2te_cir_kbps: hw_pol ? hw_pol.l2te_cir_kbps : 0
+			};
 		} else {
-			port.ingress_info = { mode: 'none' };
+			port.ingress_info = {
+				mode: 'none',
+				l3te_active,
+				l3te_cir_kbps: hw_pol ? hw_pol.l3te_cir_kbps : 0,
+				l2te_active,
+				l2te_cir_kbps: hw_pol ? hw_pol.l2te_cir_kbps : 0
+			};
 		}
 	}
 	return ports;
@@ -269,6 +289,13 @@ function inspect_usb_audit_dir(usb_path) {
 	}
 	let latest = length(files) ? files[length(files) - 1] : '';
 	return { dir, files: length(files), total_bytes, latest };
+}
+
+function read_fe_enabled() {
+	let candidates = glob('/sys/kernel/debug/*.ethernet/state');
+	let path = length(candidates) ? candidates[0] : '/sys/kernel/debug/4f4300000.ethernet/state';
+	let st = parse_fe_state(readfile(path));
+	return st.available ? st.enabled : false;
 }
 
 function read_fe_qos_summary() {
@@ -1015,6 +1042,7 @@ const methods = {
 			let ctx = cursor();
 			ctx.load('rtl9617c_qos_v2');
 			let g = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
+			let port_policer = parse_port_policer(readfile(qos.te_file('port_policer')));
 			return {
 				dpi: qos.parse_dpi_status(readfile(qos.dpi_proc_file('status'))),
 				dpi_apps: qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps'))),
@@ -1031,8 +1059,10 @@ const methods = {
 				specpkt: qos.parse_specpkt(readfile(qos.te_file('specpkt'))),
 				l2_cls: qos.parse_l2_cls(readfile(qos.te_file('l2_cls'))),
 				cls: read_fe_cls(),
-				ni_ports: inspect_ni_ports(),
+				ni_ports: inspect_ni_ports(port_policer),
 				hw_shaper_cascade: access(qos.te_file('shaper'), 'r') == true,
+				hw_l3te_port_policer: port_policer.available,
+				fe_enabled: read_fe_enabled(),
 				nft: read_nft_stats(),
 				fe_summary: read_fe_qos_summary(),
 				mirror: read_fe_mirror(),

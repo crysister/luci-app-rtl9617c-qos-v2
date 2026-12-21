@@ -163,6 +163,7 @@ function take_probe_report(opts) {
 	let fe_state_raw = fe_dir ? readfile(fe_dir + '/state') : null;
 	let fe_flows_raw = fe_dir ? readfile(fe_dir + '/flows') : null;
 	let shaper_raw = readfile(qos.te_file('shaper'));
+	let port_policer_raw = readfile(qos.te_file('port_policer'));
 	let dpi_raw = readfile(qos.dpi_proc_file('status'));
 	let neigh_raw = read_cmd('ip neigh show');
 	let nft_fwd_raw = read_cmd('nft list chain inet fw4 forward');
@@ -192,6 +193,7 @@ function take_probe_report(opts) {
 		te_flow: snap1.te_flow,
 		audit_mib: snap1.audit_mib,
 		shaper: probe.parse_shaper(shaper_raw),
+		port_policer: probe.parse_port_policer(port_policer_raw),
 		dpi_status: qos.parse_dpi_status(dpi_raw),
 		nft_forward: probe.parse_nft_forward(nft_fwd_raw),
 		ct_offload,
@@ -216,6 +218,7 @@ function take_probe_report(opts) {
 			fe_state: trim(fe_state_raw || '(unavailable)'),
 			hostpol: trim(snap1.hostpol_raw || '(unavailable)'),
 			shaper: trim(shaper_raw || '(unavailable)'),
+			port_policer: trim(port_policer_raw || '(unavailable)'),
 			audit: trim(snap1.audit_raw || '(unavailable)'),
 			nft_forward: trim(nft_fwd_raw || '(unavailable)'),
 			fe_flows_sample: join('\n', flow_lines),

@@ -57,6 +57,8 @@ return view.extend({
 		function renderLive(data) {
 			var ports = data.ni_ports || [];
 			var hwShaperCap = (data.hw_shaper_cascade !== false);
+			var hwPortPolCap = (data.hw_l3te_port_policer !== false);
+			var feEnabled = !!(data.fe_enabled);
 			var ar = data.autorate || {};
 
 			var arCard = qos.card(_('RTT Autorate Dynamic Shaper Telemetry'),
@@ -80,12 +82,26 @@ return view.extend({
 				var eg = p.egress_info || { mode: 'none' };
 				var ig = p.ingress_info || { mode: 'none' };
 				var egText = formatEgressState(eg, hwShaperCap);
-				var igText = ig.mode === 'police' ? _('HW Police %s').format(ig.rate) : _('Unlimited');
+				var igNode;
+				if (ig.mode === 'police') {
+					if (ig.l3te_active) {
+						igNode = _('HW Police %s (L3TE+L2TE)').format(ig.rate);
+					} else if (!hwPortPolCap && feEnabled) {
+						igNode = E('span', {}, [
+							_('HW Police %s').format(ig.rate), ' ',
+							qos.badge(_('Bypassed by FE · update kernel'), 'err')
+						]);
+					} else {
+						igNode = _('HW Police %s').format(ig.rate);
+					}
+				} else {
+					igNode = _('Unlimited');
+				}
 				return E('tr', {}, [
 					E('td', { class: 'rq-mono' }, [E('strong', {}, [p.device])]),
 					E('td', {}, [qos.badge(p.carrier ? (p.speed ? _('%d Mbps').format(p.speed) : _('Link Up')) : _('No Link'), p.carrier ? 'good' : '')]),
 					E('td', {}, [egText]),
-					E('td', {}, [igText])
+					E('td', {}, [igNode])
 				]);
 			});
 
@@ -105,13 +121,17 @@ return view.extend({
 
 			var shaperTipCard = qos.card(
 				_('Hardware Port Shaper + 8-VoQ Usage Advice'),
-				hwShaperCap
-					? qos.badge(_('Recommended for Ethernet WAN'), 'warn')
-					: qos.badge(_('Kernel Update Needed for HW Cascade'), 'err'),
+				(!hwShaperCap || !hwPortPolCap)
+					? qos.badge(_('Kernel Update Needed for Full HW Offload'), 'err')
+					: qos.badge(_('Recommended for Ethernet WAN'), 'warn'),
 				[
 					!hwShaperCap ? E('div', { class: 'rq-note', style: 'margin-bottom:10px;padding:8px 10px;border-radius:6px;border:1px solid rgba(245,54,92,.45);background:rgba(245,54,92,.10)' }, [
 						E('strong', {}, [_('Legacy kernel detected:')]), ' ',
 						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver.')
+					]) : null,
+					!hwPortPolCap ? E('div', { class: 'rq-note', style: 'margin-bottom:10px;padding:8px 10px;border-radius:6px;border:1px solid rgba(245,54,92,.45);background:rgba(245,54,92,.10)' }, [
+						E('strong', {}, [_('Legacy kernel detected (Ingress Policer):')]), ' ',
+						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/port_policer. When FE hardware offload is enabled, NI RX bypasses L2TE directly into L3FE, so LAN port ingress policing requires updating the RTL9617C kernel driver with L3TE POL3/Port policer support.')
 					]) : null,
 					E('ul', { class: 'rq-note', style: 'margin:0;padding-left:18px;line-height:1.8' }, [
 						E('li', {}, [
@@ -247,7 +267,8 @@ return view.extend({
 		o.rmempty = false;
 		o.modalonly = true;
 
-		o = sPort.option(form.Flag, 'ingress_enable', _('Ingress HW Police'));
+		o = sPort.option(form.Flag, 'ingress_enable', _('Ingress HW Police'),
+			_('Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0.'));
 		o.default = '0'; o.rmempty = false;
 		o = sPort.option(form.Value, 'ingress_cir_kbps', _('Ingress CIR (kbps)'));
 		o.datatype = 'range(1,32767999)'; o.depends('ingress_enable', '1'); o.rmempty = false;

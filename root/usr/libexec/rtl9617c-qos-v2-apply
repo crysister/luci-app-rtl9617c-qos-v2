@@ -1031,6 +1031,9 @@ function apply_single_port(sec, live_only) {
 	}
 
 	if (plan.ingress_enable) {
+		if (access(qos.te_file('port_policer'), 'r') != true) {
+			log_warn(`port ${dev}: kernel lacks ${qos.te_file('port_policer')} (legacy ni_qos driver); with FE enabled NI bypasses L2TE into L3FE, so port ingress policing requires an updated RTL9617C kernel with L3TE POL3/Port policer support`);
+		}
 		if (has_clsact)
 			run_cmd(tc_with_bin(['tc', 'filter', 'del', 'dev', dev, 'ingress', 'pref', '10']), true);
 		for (let argv in plan.ingress_cmds) {
