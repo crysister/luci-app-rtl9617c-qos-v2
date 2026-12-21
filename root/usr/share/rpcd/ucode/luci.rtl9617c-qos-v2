@@ -4,6 +4,7 @@
 import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, readlink, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
+import { parse_audit_line } from 'rtl9617c.audit_event';
 import { parse_fe_state, parse_port_policer } from 'rtl9617c.qos_v2_probe';
 import * as auditlog from 'rtl9617c.qos_v2_syslog';
 import * as auditnas from 'rtl9617c.qos_v2_nas';
@@ -16,9 +17,37 @@ const SCHED_INIT = '/etc/init.d/rtl9617c-qos-v2-sched';
 const MY_PID = readlink('/proc/self') || ('' + time());
 let last_debugfs_error = null;
 let _catalog_cache = null;
+let _audit_ring_cache = { top_seq: 0, items: [] };
+let _audit_plan_cache = { key: '', data: null };
+let _applimit_plan_cache = { key: '', data: null };
+let _audit_agg_cache = { key: '', hp_sig: '', alias_sig: '', top_seq: 0, ts: 0, data: null };
+let _audit_evgrp_cache = { key: '', ts: 0, device_groups: null };
+let _nft_slow_cache = { ts: 0, dpi_gate: false, app_sets: {}, app_ip_total: 0, dom_sig: '' };
+let _eee_cache = {};
+let _crypto_static_cache = { ts: 0, algos: [], clk_mhz: null, rtk_passed: 0, rtk_total: 0 };
+let _nic_feat_cache = { ts: 0, dev: '', nic: null };
+let _proc_run_cache = {};
+let _fe_dbg_dir = null;
 
 function invalidate_catalog_cache() {
 	_catalog_cache = null;
+	_audit_plan_cache = { key: '', data: null };
+	_applimit_plan_cache = { key: '', data: null };
+	_audit_agg_cache = { key: '', hp_sig: '', alias_sig: '', top_seq: 0, ts: 0, data: null };
+	_audit_evgrp_cache = { key: '', ts: 0, device_groups: null };
+	_nft_slow_cache.ts = 0;
+}
+
+function invalidate_runtime_caches() {
+	_nft_slow_cache.ts = 0;
+	_audit_plan_cache = { key: '', data: null };
+	_applimit_plan_cache = { key: '', data: null };
+	_audit_agg_cache = { key: '', hp_sig: '', alias_sig: '', top_seq: 0, ts: 0, data: null };
+	_audit_evgrp_cache = { key: '', ts: 0, device_groups: null };
+	_eee_cache = {};
+	_nic_feat_cache.ts = 0;
+	_crypto_static_cache.ts = 0;
+	_proc_run_cache = {};
 }
 
 function load_catalog_cached() {
@@ -31,8 +60,95 @@ function load_catalog_cached() {
 	if (_catalog_cache && _catalog_cache.key == key)
 		return _catalog_cache.data;
 	let data = qos.load_app_catalog();
+	let all_apps = data.apps || [];
+	let domain_total = 0, port_total = 0;
+	let compact = [];
+	for (let a in all_apps) {
+		let d_cnt = length(a.domains || []);
+		let t_cnt = length(a.tcp || []);
+		let u_cnt = length(a.udp || []);
+		domain_total += d_cnt;
+		port_total += t_cnt + u_cnt;
+		push(compact, {
+			id: a.id,
+			name: a.name,
+			cat: a.cat,
+			qos_class: a.qos_class,
+			d_cnt,
+			t_cnt,
+			u_cnt
+		});
+	}
+	data._compact = compact;
+	data._domain_total = domain_total;
+	data._port_total = port_total;
+	data._cache_key = key;
 	_catalog_cache = { key, data };
 	return data;
+}
+
+/**
+ * Incrementally read /proc/rtl9617c_dpi/audit_log (newest-first, descending seq).
+ * Only parses lines newer than the cached top_seq, turning 485ms full parses into ~1ms updates.
+ */
+function read_audit_ring_cached(limit) {
+	let cap = limit || 4096;
+	let path = qos.dpi_proc_file('audit_log');
+	let fh = open(path, 'r');
+	if (!fh) {
+		_audit_ring_cache = { top_seq: 0, items: [] };
+		return [];
+	}
+	let prev_top = _audit_ring_cache.top_seq || 0;
+	let fresh = [];
+	let first_seq = 0;
+	let hit_prev = false;
+	let line;
+	while ((line = fh.read('line')) != null) {
+		let s = trim(line);
+		if (s == '')
+			continue;
+		let tab = index(s, '\t');
+		if (tab <= 0)
+			continue;
+		let seq = +substr(s, 0, tab);
+		if (first_seq == 0)
+			first_seq = seq;
+		if (prev_top > 0 && seq == prev_top) {
+			hit_prev = true;
+			break;
+		}
+		if (prev_top > 0 && seq < prev_top && length(fresh) > 0) {
+			hit_prev = true;
+			break;
+		}
+		let item = parse_audit_line(s);
+		if (item) {
+			push(fresh, item);
+			if (length(fresh) >= cap)
+				break;
+		}
+	}
+	fh.close();
+
+	if (first_seq == 0) {
+		_audit_ring_cache = { top_seq: 0, items: [] };
+		return [];
+	}
+	if (hit_prev && first_seq == prev_top && length(fresh) == 0)
+		return _audit_ring_cache.items;
+
+	let merged = fresh;
+	if (hit_prev && length(_audit_ring_cache.items) > 0 && length(merged) < cap) {
+		let rem = cap - length(merged);
+		let tail = length(_audit_ring_cache.items) > rem
+			? slice(_audit_ring_cache.items, 0, rem)
+			: _audit_ring_cache.items;
+		for (let it in tail)
+			push(merged, it);
+	}
+	_audit_ring_cache = { top_seq: first_seq, items: merged };
+	return merged;
 }
 
 function uptime_ms() {
@@ -143,40 +259,82 @@ function read_hostpol_fresh() {
 	return qos.parse_hostpol(readfile(path));
 }
 
-function read_port_eee(ethtool, dev) {
+function read_port_eee(ethtool, dev, carrier) {
 	if (ethtool == null || substr(dev, 0, 3) != 'lan')
 		return null;
+	let now_s = time();
+	let cached = _eee_cache[dev];
+	if (cached && cached.carrier === !!carrier && (now_s - cached.ts) < 15)
+		return cached.val;
 	let raw = read_cmd_output(`${ethtool} --show-eee ${dev}`);
-	if (raw == '' || index(raw, 'EEE status:') < 0)
-		return { supported: false };
-	let tm = match(raw, /Tx LPI:\s*([0-9]+)\s*\(us\)/);
-	return {
-		supported: true,
-		enabled: index(raw, 'EEE status: enabled') >= 0,
-		active: index(raw, 'enabled - active') >= 0,
-		tx_lpi: index(raw, 'Tx LPI: enabled') >= 0 || tm != null,
-		tx_lpi_us: tm != null ? +tm[1] : null
-	};
+	let val;
+	if (raw == '' || index(raw, 'EEE status:') < 0) {
+		val = { supported: false };
+	} else {
+		let tm = match(raw, /Tx LPI:\s*([0-9]+)\s*\(us\)/);
+		val = {
+			supported: true,
+			enabled: index(raw, 'EEE status: enabled') >= 0,
+			active: index(raw, 'enabled - active') >= 0,
+			tx_lpi: index(raw, 'Tx LPI: enabled') >= 0 || tm != null,
+			tx_lpi_us: tm != null ? +tm[1] : null
+		};
+	}
+	_eee_cache[dev] = { ts: now_s, carrier: !!carrier, val };
+	return val;
 }
 
-function inspect_ni_ports(port_policer) {
+function read_all_tc_qdiscs_by_dev(tc) {
+	let by_dev = {};
+	let raw = read_cmd_output(`${tc} -s qdisc show`);
+	if (raw == '')
+		return by_dev;
+	let cur_dev = '';
+	for (let line in split(raw, '\n')) {
+		if (line == '')
+			continue;
+		if (substr(line, 0, 6) == 'qdisc ') {
+			let di = index(line, ' dev ');
+			if (di > 0) {
+				let rest = substr(line, di + 5);
+				let sp = index(rest, ' ');
+				cur_dev = sp > 0 ? substr(rest, 0, sp) : trim(rest);
+				if (!exists(by_dev, cur_dev))
+					by_dev[cur_dev] = [];
+			} else {
+				cur_dev = '';
+			}
+		}
+		if (cur_dev != '')
+			push(by_dev[cur_dev], line);
+	}
+	let out = {};
+	for (let k in keys(by_dev))
+		out[k] = join('\n', by_dev[k]);
+	return out;
+}
+
+function inspect_ni_ports(port_policer, include_raw) {
 	let ports = qos.discover_ni_ports();
 	let tc = tc_bin();
 	let ethtool = ethtool_bin();
 	let pp = port_policer || parse_port_policer(readfile(qos.te_file('port_policer')));
+	let all_qdiscs = tc != null ? read_all_tc_qdiscs_by_dev(tc) : {};
 	for (let port in ports) {
-		port.eee = read_port_eee(ethtool, port.device);
+		port.eee = read_port_eee(ethtool, port.device, port.carrier);
 		if (tc == null) {
 			port.egress_info = { mode: 'no_tc' };
 			port.ingress_info = { mode: 'no_tc' };
 			continue;
 		}
-		let qdisc = trim(read_cmd_output(`${tc} -s qdisc show dev ${port.device}`));
+		let qdisc = trim(all_qdiscs[port.device] || '');
 		let flt = index(qdisc, 'clsact') >= 0
 			? trim(read_cmd_output(`${tc} -s filter show dev ${port.device} ingress`))
 			: '';
-		port.qdisc_raw = qdisc;
-		port.ingress_raw = flt;
+		if (include_raw !== false) {
+			port.qdisc_raw = qdisc;
+			port.ingress_raw = flt;
+		}
 
 		port.egress_info = qos.parse_tc_qdisc(qdisc);
 
@@ -229,9 +387,6 @@ function read_nft_stats() {
 	if (!nft)
 		return out;
 
-	let fwd = read_cmd_output(`${nft} list chain inet fw4 forward`);
-	out.dpi_gate = index(fwd, '0x80000000') >= 0 && index(fwd, 'flow add @ft') >= 0;
-
 	let raw = read_cmd_output(`${nft} -j list chain inet fw4 rtl9617c_qos_v2_mangle`);
 	if (raw == '')
 		return out;
@@ -248,9 +403,11 @@ function read_nft_stats() {
 		if (type(cmt) != 'string' || substr(cmt, 0, 16) != 'rtl9617c-qos-v2:')
 			continue;
 		let key = substr(cmt, 16);
-		let dm = match(key, /^__app_dom_c([0-7])$/);
-		if (dm != null)
-			dom_cos[dm[1]] = true;
+		if (substr(key, 0, 11) == '__app_dom_c' && length(key) == 12) {
+			let ch = substr(key, 11, 1);
+			if (ch >= '0' && ch <= '7')
+				dom_cos[ch] = true;
+		}
 		let rec = out.rules[key] || { packets: 0, bytes: 0, instances: 0 };
 		rec.instances++;
 		for (let ex in (item.rule.expr || [])) {
@@ -261,11 +418,30 @@ function read_nft_stats() {
 		}
 		out.rules[key] = rec;
 	}
-	for (let ck in keys(dom_cos)) {
-		let v4 = count_nft_set_elems(nft, `rtl9617c_qos_v2_app_c${ck}_v4`);
-		let v6 = count_nft_set_elems(nft, `rtl9617c_qos_v2_app_c${ck}_v6`);
-		out.app_sets['c' + ck] = { v4, v6 };
-		out.app_ip_total += v4 + v6;
+
+	let now_s = time();
+	let dom_keys = sort(keys(dom_cos));
+	let dom_sig = join(',', dom_keys);
+	if (_nft_slow_cache.ts > 0 && (now_s - _nft_slow_cache.ts) < 10 && _nft_slow_cache.dom_sig == dom_sig) {
+		out.dpi_gate = _nft_slow_cache.dpi_gate;
+		out.app_sets = _nft_slow_cache.app_sets;
+		out.app_ip_total = _nft_slow_cache.app_ip_total;
+	} else {
+		let fwd = read_cmd_output(`${nft} list chain inet fw4 forward`);
+		out.dpi_gate = index(fwd, '0x80000000') >= 0 && index(fwd, 'flow add @ft') >= 0;
+		for (let ck in dom_keys) {
+			let v4 = count_nft_set_elems(nft, `rtl9617c_qos_v2_app_c${ck}_v4`);
+			let v6 = count_nft_set_elems(nft, `rtl9617c_qos_v2_app_c${ck}_v6`);
+			out.app_sets['c' + ck] = { v4, v6 };
+			out.app_ip_total += v4 + v6;
+		}
+		_nft_slow_cache = {
+			ts: now_s,
+			dpi_gate: out.dpi_gate,
+			app_sets: out.app_sets,
+			app_ip_total: out.app_ip_total,
+			dom_sig
+		};
 	}
 	out.active = length(keys(out.rules)) > 0;
 	return out;
@@ -291,42 +467,60 @@ function inspect_usb_audit_dir(usb_path) {
 	return { dir, files: length(files), total_bytes, latest };
 }
 
+function fe_debugfs_file(name) {
+	if (_fe_dbg_dir == null) {
+		let c = glob('/sys/kernel/debug/*.ethernet');
+		_fe_dbg_dir = length(c) ? c[0] : '/sys/kernel/debug/4f4300000.ethernet';
+	}
+	return _fe_dbg_dir + '/' + name;
+}
+
 function read_fe_enabled() {
-	let candidates = glob('/sys/kernel/debug/*.ethernet/state');
-	let path = length(candidates) ? candidates[0] : '/sys/kernel/debug/4f4300000.ethernet/state';
-	let st = parse_fe_state(readfile(path));
+	let st = parse_fe_state(readfile(fe_debugfs_file('state')));
 	return st.available ? st.enabled : false;
 }
 
 function read_fe_qos_summary() {
-	let candidates = glob('/sys/kernel/debug/*.ethernet/flows');
-	let path = length(candidates) ? candidates[0] : '/sys/kernel/debug/4f4300000.ethernet/flows';
-	let raw = readfile(path);
+	let raw = readfile(fe_debugfs_file('flows'));
 	if (raw == null)
 		return null;
 	let total = 0, cos_explicit = 0, cos_high = 0, cos_normal = 0, cos_low = 0;
 	let pol_flow = 0, pol_host = 0, pol2_bound = 0;
 	let cos_counts = [0, 0, 0, 0, 0, 0, 0, 0];
 	for (let line in split(trim(raw), '\n')) {
-		if (line == '' || match(line, /\bdeleting=1\b/) != null)
+		if (line == '' || index(line, 'deleting=1') >= 0)
 			continue;
 		total++;
-		if (match(line, /\bcos_set=1\b/) != null)
+		if (index(line, 'cos_set=1') >= 0)
 			cos_explicit++;
-		let cm = match(line, /\bcos=([0-7])\b/);
-		let cos = cm != null ? +cm[1] : 0;
+		let ci = index(line, ' cos=');
+		let cos = 0;
+		if (ci >= 0) {
+			let ch = substr(line, ci + 5, 1);
+			if (ch >= '0' && ch <= '7')
+				cos = +ch;
+		}
 		cos_counts[cos]++;
 		if (cos >= 5) cos_high++;
 		else if (cos >= 2) cos_normal++;
 		else cos_low++;
-		let pm = match(line, /\bpol=(-?[0-9]+)\s+host=([01])\b/);
-		if (pm != null && +pm[1] >= 0) {
-			if (pm[2] == '1') pol_host++;
-			else pol_flow++;
+
+		let pi = index(line, ' pol=');
+		if (pi >= 0 && substr(line, pi + 5, 1) != '-') {
+			let hi = index(line, ' host=', pi + 5);
+			if (hi >= 0) {
+				if (substr(line, hi + 6, 1) == '1') pol_host++;
+				else pol_flow++;
+			}
 		}
-		let p2 = match(line, /\bpol2=([0-9]+)\b/);
-		if (p2 != null && +p2[1] > 0)
-			pol2_bound++;
+		let p2i = index(line, ' pol2=');
+		if (p2i >= 0) {
+			let rest = substr(line, p2i + 6);
+			let sp = index(rest, ' ');
+			let pv = +(sp > 0 ? substr(rest, 0, sp) : rest);
+			if (pv > 0)
+				pol2_bound++;
+		}
 	}
 	return { total, cos_explicit, cos_high, cos_normal, cos_low, cos_counts, pol_flow, pol_host, pol2_bound };
 }
@@ -484,11 +678,6 @@ function read_lan_device_directory(ctx) {
 	return { aliases, dhcp_names, mac_to_ipv4, ip_to_mac };
 }
 
-function fe_debugfs_file(name) {
-	let c = glob('/sys/kernel/debug/*.ethernet/' + name);
-	return length(c) ? c[0] : ('/sys/kernel/debug/4f4300000.ethernet/' + name);
-}
-
 function read_fe_mirror() {
 	return qos.parse_mirror(readfile(fe_debugfs_file('mirror')));
 }
@@ -546,11 +735,19 @@ function read_rx_steering() {
 }
 
 function is_proc_running(comm) {
+	let now_s = time();
+	let c = _proc_run_cache[comm];
+	if (c && (now_s - c.ts) < 5)
+		return c.val;
+	let found = false;
 	for (let p in glob('/proc/[0-9]*/comm')) {
-		if (trim(readfile(p) || '') == comm)
-			return true;
+		if (trim(readfile(p) || '') == comm) {
+			found = true;
+			break;
+		}
 	}
-	return false;
+	_proc_run_cache[comm] = { ts: now_s, val: found };
+	return found;
 }
 
 function is_cmdline_running(prog_name) {
@@ -846,35 +1043,52 @@ function validate_mirror_cmd(raw) {
 }
 
 function read_crypto_status() {
-	let raw = readfile('/proc/crypto') || '';
-	let cur = {}, algos = [];
-	const interesting = {
-		'rtk-cbc-aes': true, 'rtk-gcm-aes': true, 'rtk-rfc4106-gcm-aes': true,
-		'cbc-aes-ce': true, 'gcm-aes-ce': true, 'rfc4106-gcm-aes-ce': true
-	};
-	let flush = () => {
-		if (cur.driver && exists(interesting, cur.driver)) {
-			push(algos, {
-				name: cur.name || '', driver: cur.driver,
-				priority: cur.priority != null ? +cur.priority : 0,
-				selftest: cur.selftest || '',
-				hw_engine: substr(cur.driver, 0, 4) == 'rtk-'
-			});
+	let now_s = time();
+	let algos, clk_mhz, rtk_passed, rtk_total;
+	if (_crypto_static_cache.ts > 0 && (now_s - _crypto_static_cache.ts) < 30) {
+		algos = _crypto_static_cache.algos;
+		clk_mhz = _crypto_static_cache.clk_mhz;
+		rtk_passed = _crypto_static_cache.rtk_passed;
+		rtk_total = _crypto_static_cache.rtk_total;
+	} else {
+		let raw = readfile('/proc/crypto') || '';
+		let cur = {};
+		algos = [];
+		const interesting = {
+			'rtk-cbc-aes': true, 'rtk-gcm-aes': true, 'rtk-rfc4106-gcm-aes': true,
+			'cbc-aes-ce': true, 'gcm-aes-ce': true, 'rfc4106-gcm-aes-ce': true
+		};
+		let flush = () => {
+			if (cur.driver && exists(interesting, cur.driver)) {
+				push(algos, {
+					name: cur.name || '', driver: cur.driver,
+					priority: cur.priority != null ? +cur.priority : 0,
+					selftest: cur.selftest || '',
+					hw_engine: substr(cur.driver, 0, 4) == 'rtk-'
+				});
+			}
+			cur = {};
+		};
+		for (let line in split(raw, '\n')) {
+			let s = trim(line);
+			if (s == '') { flush(); continue; }
+			let ci = index(s, ':');
+			if (ci > 0) cur[trim(substr(s, 0, ci))] = trim(substr(s, ci + 1));
 		}
-		cur = {};
-	};
-	for (let line in split(raw, '\n')) {
-		let s = trim(line);
-		if (s == '') { flush(); continue; }
-		let kv = match(s, /^([a-z0-9_ ]+?)\s*:\s*(.*)$/);
-		if (kv != null) cur[trim(kv[1])] = trim(kv[2]);
-	}
-	flush();
-	sort(algos, (a, b) => a.name != b.name ? (a.name < b.name ? -1 : 1) : (b.priority - a.priority));
-	let clk_mhz = null;
-	for (let line in split(readfile('/sys/kernel/debug/clk/clk_summary') || '', '\n')) {
-		let cm = match(trim(line), /^div_crypto\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+([0-9]+)/);
-		if (cm != null) { clk_mhz = int((+cm[1] + 500000) / 1000000); break; }
+		flush();
+		sort(algos, (a, b) => a.name != b.name ? (a.name < b.name ? -1 : 1) : (b.priority - a.priority));
+		clk_mhz = null;
+		for (let line in split(readfile('/sys/kernel/debug/clk/clk_summary') || '', '\n')) {
+			if (index(line, 'div_crypto') < 0) continue;
+			let cm = match(trim(line), /^div_crypto\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+([0-9]+)/);
+			if (cm != null) { clk_mhz = int((+cm[1] + 500000) / 1000000); break; }
+		}
+		rtk_passed = 0;
+		rtk_total = 0;
+		for (let a in algos) {
+			if (a.hw_engine) { rtk_total++; if (a.selftest == 'passed') rtk_passed++; }
+		}
+		_crypto_static_cache = { ts: now_s, algos, clk_mhz, rtk_passed, rtk_total };
 	}
 	let irqs = 0, irq_found = false;
 	for (let line in split(readfile('/proc/interrupts') || '', '\n')) {
@@ -886,10 +1100,6 @@ function read_crypto_status() {
 			else break;
 		}
 		break;
-	}
-	let rtk_passed = 0, rtk_total = 0;
-	for (let a in algos) {
-		if (a.hw_engine) { rtk_total++; if (a.selftest == 'passed') rtk_passed++; }
 	}
 	let hw = qos.parse_crypto_debug(readfile('/sys/kernel/debug/rtk_taurus_crypto'));
 	if (clk_mhz == null && hw.available && hw.clk_mhz != null)
@@ -948,22 +1158,28 @@ function read_tx_offload() {
 
 	let nic = null;
 	if (ethtool) {
-		let raw = read_cmd_output(`${ethtool} -k ${dev}`);
-		if (raw != '') {
-			let pf = (name) => {
-				for (let line in split(raw, '\n')) {
-					let s = trim(line);
-					if (substr(s, 0, length(name) + 1) == name + ':')
-						return substr(trim(substr(s, length(name) + 1)), 0, 2) == 'on';
-				}
-				return null;
-			};
-			nic = {
-				device: dev, rx_csum: pf('rx-checksumming'), tx_csum: pf('tx-checksumming'),
-				sg: pf('scatter-gather'), tso: pf('tx-tcp-segmentation'),
-				tso_v6: pf('tx-tcp6-segmentation'), gso: pf('generic-segmentation-offload'),
-				gro: pf('generic-receive-offload')
-			};
+		let now_s = time();
+		if (_nic_feat_cache.ts > 0 && _nic_feat_cache.dev == dev && (now_s - _nic_feat_cache.ts) < 10) {
+			nic = _nic_feat_cache.nic;
+		} else {
+			let raw = read_cmd_output(`${ethtool} -k ${dev}`);
+			if (raw != '') {
+				let pf = (name) => {
+					for (let line in split(raw, '\n')) {
+						let s = trim(line);
+						if (substr(s, 0, length(name) + 1) == name + ':')
+							return substr(trim(substr(s, length(name) + 1)), 0, 2) == 'on';
+					}
+					return null;
+				};
+				nic = {
+					device: dev, rx_csum: pf('rx-checksumming'), tx_csum: pf('tx-checksumming'),
+					sg: pf('scatter-gather'), tso: pf('tx-tcp-segmentation'),
+					tso_v6: pf('tx-tcp6-segmentation'), gso: pf('generic-segmentation-offload'),
+					gro: pf('generic-receive-offload')
+				};
+			}
+			_nic_feat_cache = { ts: now_s, dev, nic };
 		}
 	}
 
@@ -1002,8 +1218,8 @@ function read_vpn_status() {
 	let base = '/sys/module/rtl9617c_ni/parameters/';
 	let mods = {};
 	for (let line in split(readfile('/proc/modules') || '', '\n')) {
-		let m = match(line, /^([a-zA-Z0-9_-]+)\s+([0-9]+)\s+([0-9]+)/);
-		if (m != null) mods[m[1]] = { size: +m[2], refcnt: +m[3] };
+		let p = split(line, ' ');
+		if (length(p) >= 3 && p[0] != '') mods[p[0]] = { size: +p[1], refcnt: +p[2] };
 	}
 	let kmods = [];
 	for (let sp in [
@@ -1038,39 +1254,64 @@ function read_vpn_status() {
 
 const methods = {
 	status: {
-		call: function() {
-			let ctx = cursor();
-			ctx.load('rtl9617c_qos_v2');
-			let g = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
-			let port_policer = parse_port_policer(readfile(qos.te_file('port_policer')));
-			return {
-				dpi: qos.parse_dpi_status(readfile(qos.dpi_proc_file('status'))),
-				dpi_apps: qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps'))),
-				autorate: qos.parse_autorate_state(readfile(qos.AUTORATE_STATE_PATH)),
-				queue_roles: qos.QUEUE_ROLES,
-				queue_preset: g.queue_preset || 'smart_default',
-				hostpol: read_hostpol_fresh(),
-				audit_mib: read_audit_mib_fresh(),
-				te_flow: qos.parse_te_flow(readfile(qos.te_file('te_flow'))),
-				dos: qos.parse_dos(readfile(qos.te_file('dos'))),
-				pie: qos.parse_pie(readfile(qos.te_file('pie'))),
-				pfc: qos.parse_pfc(readfile(qos.te_file('pfc'))),
-				storm: qos.parse_storm(readfile(qos.te_file('storm'))),
-				specpkt: qos.parse_specpkt(readfile(qos.te_file('specpkt'))),
-				l2_cls: qos.parse_l2_cls(readfile(qos.te_file('l2_cls'))),
-				cls: read_fe_cls(),
-				ni_ports: inspect_ni_ports(port_policer),
-				hw_shaper_cascade: access(qos.te_file('shaper'), 'r') == true,
-				hw_l3te_port_policer: port_policer.available,
-				fe_enabled: read_fe_enabled(),
-				nft: read_nft_stats(),
-				fe_summary: read_fe_qos_summary(),
-				mirror: read_fe_mirror(),
-				tx_offload: read_tx_offload(),
-				vpn: read_vpn_status(),
+		args: { scope: '' },
+		call: function(req) {
+			let sc = trim('' + (req.args.scope ?? ''));
+			let full = (sc == '' || sc == 'full');
+			let out = {
 				uptime_ms: uptime_ms(),
 				queried_at: time()
 			};
+			if (full || sc == 'cockpit') {
+				let ctx = cursor();
+				ctx.load('rtl9617c_qos_v2');
+				let g = ctx.get_all('rtl9617c_qos_v2', 'global') || {};
+				out.queue_roles = qos.QUEUE_ROLES;
+				out.queue_preset = g.queue_preset || 'smart_default';
+			}
+			if (full || sc == 'cockpit' || sc == 'rules') {
+				out.dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
+				out.dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
+				out.audit_mib = read_audit_mib_fresh();
+				out.nft = read_nft_stats();
+			}
+			if (full || sc == 'cockpit' || sc == 'ports')
+				out.autorate = qos.parse_autorate_state(readfile(qos.AUTORATE_STATE_PATH));
+			if (full || sc == 'cockpit' || sc == 'te') {
+				out.hostpol = read_hostpol_fresh();
+				out.fe_summary = read_fe_qos_summary();
+			}
+			if (full || sc == 'cockpit' || sc == 'te' || sc == 'dos')
+				out.te_flow = qos.parse_te_flow(readfile(qos.te_file('te_flow')));
+			if (full || sc == 'te') {
+				out.pie = qos.parse_pie(readfile(qos.te_file('pie')));
+				out.pfc = qos.parse_pfc(readfile(qos.te_file('pfc')));
+			}
+			if (full || sc == 'dos') {
+				out.dos = qos.parse_dos(readfile(qos.te_file('dos')));
+				out.storm = qos.parse_storm(readfile(qos.te_file('storm')));
+				out.specpkt = qos.parse_specpkt(readfile(qos.te_file('specpkt')));
+				out.l2_cls = qos.parse_l2_cls(readfile(qos.te_file('l2_cls')));
+				out.cls = read_fe_cls();
+			}
+			if (full || sc == 'ports' || sc == 'dos' || sc == 'mirror' || sc == 'offload') {
+				let port_policer = (full || sc == 'ports')
+					? parse_port_policer(readfile(qos.te_file('port_policer')))
+					: null;
+				out.ni_ports = inspect_ni_ports(port_policer, full || sc == 'ports');
+				if (full || sc == 'ports') {
+					out.hw_shaper_cascade = access(qos.te_file('shaper'), 'r') == true;
+					out.hw_l3te_port_policer = port_policer.available;
+					out.fe_enabled = read_fe_enabled();
+				}
+			}
+			if (full || sc == 'mirror')
+				out.mirror = read_fe_mirror();
+			if (full || sc == 'offload')
+				out.tx_offload = read_tx_offload();
+			if (full || sc == 'offload' || sc == 'vpn')
+				out.vpn = read_vpn_status();
+			return out;
 		}
 	},
 
@@ -1226,6 +1467,7 @@ const methods = {
 			}
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, mac };
 		}
 	},
@@ -1261,6 +1503,7 @@ const methods = {
 			}
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc };
 		}
 	},
@@ -1305,6 +1548,7 @@ const methods = {
 			}
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', was_enabled ? 'ports-only' : 'apply']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, preset: pid, strict_bands: strict_n };
 		}
 	},
@@ -1322,6 +1566,7 @@ const methods = {
 					nft_ok = (p.close() == 0);
 				}
 			}
+			invalidate_runtime_caches();
 			return { ok: true, dpi_reset: dpi_ok, nft_reset: nft_ok };
 		}
 	},
@@ -1356,6 +1601,7 @@ const methods = {
 			if (!write_whole_file(target, raw, 0644))
 				return { ok: false, error: 'failed to save ' + target };
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'dpi-only']);
+			invalidate_runtime_caches();
 			return {
 				ok: rc == 0,
 				code: rc,
@@ -1375,6 +1621,7 @@ const methods = {
 			if (access(target, 'r'))
 				unlink(target);
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'dpi-only']);
+			invalidate_runtime_caches();
 			let loaded = qos.load_oaf_text();
 			return { ok: rc == 0, text: loaded.text, custom: false };
 		}
@@ -1383,6 +1630,7 @@ const methods = {
 	apply: {
 		call: function() {
 			let rc = system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc };
 		}
 	},
@@ -1491,6 +1739,7 @@ const methods = {
 			}
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, preset };
 		}
 	},
@@ -1532,30 +1781,13 @@ const methods = {
 		args: { offset: 0, limit: 0 },
 		call: function(req) {
 			let cat = load_catalog_cached();
-			let all_apps = cat.apps || [];
-			let total = length(all_apps);
-			let domain_total = 0, port_total = 0;
-			for (let a in all_apps) {
-				domain_total += length(a.domains || []);
-				port_total += length(a.tcp || []) + length(a.udp || []);
-			}
+			let compact_all = cat._compact || [];
+			let total = length(compact_all);
 			let off = qos.parse_uint(req.args.offset ?? '0', 0, 100000) ?? 0;
 			let lim = qos.parse_uint(req.args.limit ?? '0', 0, 3000) ?? 0;
 			let max_single = 3000;
 			let eff_lim = lim > 0 ? lim : max_single;
-			let slice_apps = slice(all_apps, off, off + eff_lim);
-			let compact = [];
-			for (let a in slice_apps) {
-				push(compact, {
-					id: a.id,
-					name: a.name,
-					cat: a.cat,
-					qos_class: a.qos_class,
-					d_cnt: length(a.domains || []),
-					t_cnt: length(a.tcp || []),
-					u_cnt: length(a.udp || [])
-				});
-			}
+			let compact = slice(compact_all, off, off + eff_lim);
 			let next_off = off + length(compact);
 			let has_more = next_off < total;
 			return {
@@ -1564,8 +1796,8 @@ const methods = {
 				source: cat.source,
 				custom: !!cat.custom,
 				total_apps: total,
-				domain_total,
-				port_total,
+				domain_total: cat._domain_total || 0,
+				port_total: cat._port_total || 0,
 				offset: off,
 				limit: eff_lim,
 				has_more,
@@ -1705,6 +1937,7 @@ const methods = {
 					ctx.set('rtl9617c_qos_v2', 'dpi', 'enabled', '1');
 				ctx.commit('rtl9617c_qos_v2');
 				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				invalidate_runtime_caches();
 				return { ok: rc == 0, code: rc, mode, count: added, total_apps: length(cat.apps || []) };
 			} else if (mode == 'upsert_rule') {
 				let mtype = req.args.match_type == 'app' ? 'app' : 'category';
@@ -1752,6 +1985,7 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', 'global', 'enabled', '1');
 				ctx.commit('rtl9617c_qos_v2');
 				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				invalidate_runtime_caches();
 				return { ok: rc == 0, code: rc, mode, match_type: mtype, target_id: tid, cos, updated: !!existing };
 			} else if (mode == 'clear_rules') {
 				let old = [];
@@ -1760,6 +1994,7 @@ const methods = {
 					ctx.delete('rtl9617c_qos_v2', sid);
 				ctx.commit('rtl9617c_qos_v2');
 				let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'apply']);
+				invalidate_runtime_caches();
 				return { ok: rc == 0, code: rc, mode, removed: length(old) };
 			}
 			return { ok: false, error: 'Unknown mode: ' + mode };
@@ -1983,8 +2218,10 @@ const methods = {
 					if (raw) {
 						try {
 							let res = json(raw);
-							if (res && (+res.ts || 0) >= req_ts)
+							if (res && (+res.ts || 0) >= req_ts) {
+								auditnas.clear_spool_cache();
 								return res;
+							}
 						} catch (e) {}
 					}
 				}
@@ -1993,6 +2230,7 @@ const methods = {
 			let p = popen([NAS_BIN, 'flush_once'], 'r');
 			let raw = p ? trim(p.read('all') || '') : '';
 			let rc = p ? p.close() : 1;
+			auditnas.clear_spool_cache();
 			let obj = null;
 			try { obj = json(raw); } catch (e) {}
 			if (obj && type(obj) == 'object')
@@ -2030,37 +2268,42 @@ const methods = {
 			};
 
 			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
-			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
 			let audit_mib = read_audit_mib_fresh();
 			let hostpol = read_hostpol_fresh();
 			let fe_summary = read_fe_qos_summary();
 			let dev_dir = read_lan_device_directory(ctx);
 			let ip_to_mac = dev_dir.ip_to_mac;
-			let events = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
-			let devices = qos.build_audit_device_profiles(events, hostpol.items, ip_to_mac, dev_dir);
-			let log_device_groups = qos.build_audit_log_device_groups(events, ip_to_mac, dev_dir, hostpol.items);
+			let events = read_audit_ring_cached(4096);
 
-			/* Build compact device name directory keyed by MAC (and IP when MAC absent) */
-			let dev_name_map = {};
-			for (let d in devices) {
-				let rec = {
-					name: d.display_name || d.ip || d.mac,
-					label: d.name_label || '',
-					suffix: d.name_suffix || '',
-					source: d.name_source || 'ip',
-					ip: d.ipv4 || d.ip || ''
-				};
-				if (d.mac != '') dev_name_map[d.mac] = rec;
-				else if (d.ip != '') dev_name_map[d.ip] = rec;
+			let now_s = time();
+			let top_seq = length(events) > 0 ? (events[0].seq || 0) : 0;
+			let hp_sig = length(hostpol.items || []) + ':' + (hostpol.entries_used || 0);
+			let alias_sig = length(keys(dev_dir.aliases || {})) + ':' + length(keys(dev_dir.dhcp_names || {}));
+			let agg_key = `${top_seq}:${length(events)}:${hp_sig}:${alias_sig}`;
+			let agg = null;
+			let seq_delta = top_seq >= _audit_agg_cache.top_seq ? (top_seq - _audit_agg_cache.top_seq) : 9999;
+			if (_audit_agg_cache.data && _audit_agg_cache.key == agg_key && (now_s - _audit_agg_cache.ts) < 15) {
+				agg = _audit_agg_cache.data;
+			} else if (_audit_agg_cache.data && _audit_agg_cache.hp_sig == hp_sig &&
+			           _audit_agg_cache.alias_sig == alias_sig &&
+			           (now_s - _audit_agg_cache.ts) < 8 && seq_delta < 64) {
+				agg = _audit_agg_cache.data;
+				let fresh_recent = length(events) > 10 ? slice(events, 0, 10) : events;
+				for (let re in fresh_recent) {
+					if (re.mac == '' && ip_to_mac[re.src])
+						re.mac = ip_to_mac[re.src];
+				}
+				agg.recent_events = fresh_recent;
+			} else {
+				agg = qos.build_audit_dashboard_agg(events, hostpol.items, ip_to_mac, dev_dir, now_s);
+				_audit_agg_cache = { key: agg_key, hp_sig, alias_sig, top_seq, ts: now_s, data: agg };
 			}
-
-			let unique_hosts = {};
-			let src_counts = { tls_sni: 0, quic_sni: 0, http_host: 0, audit_sni: 0, audit_dns: 0, other: 0 };
-			for (let e in events) {
-				if (e.host != '') unique_hosts[e.host] = true;
-				if (exists(src_counts, e.source)) src_counts[e.source]++;
-				else src_counts.other++;
-			}
+			let devices = agg.devices;
+			let log_device_groups = agg.log_device_groups;
+			let dev_name_map = agg.dev_name_map;
+			let src_counts = agg.src_counts;
+			let visual = agg.visual;
+			let recent_events = agg.recent_events;
 
 			let storage = qos.discover_usb_storage();
 			let eff_usb = '';
@@ -2077,23 +2320,31 @@ const methods = {
 			storage.logger_running = usb_active && is_cmdline_running('rtl9617c-audit-logger');
 			storage.usb_stats = eff_usb != '' ? inspect_usb_audit_dir(eff_usb) : null;
 
-			/* Build friendly names for POL2 audit group slots (1..31) */
+			/* Build friendly names for POL2 audit group slots (1..31), cached by catalog + UCI + OAF mtime */
 			let catalog = load_catalog_cached();
-			let oaf_loaded = qos.load_oaf_text();
-			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
-			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, limit_secs);
-			let cat_name = {};
-			for (let c in (catalog.categories || []))
-				cat_name[c.id] = c.name || c.id;
-			let custom_lim_name = {};
-			for (let cl in (plan.custom_limits || []))
-				custom_lim_name[cl.label] = cl.name || cl.label;
+			let uci_st = stat('/etc/config/rtl9617c_qos_v2');
+			let oaf_st = stat('/etc/rtl9617c-qos-v2/custom_oaf.cfg') || stat('/usr/share/rtl9617c-qos-v2/custom_oaf.cfg');
+			let plan_key = `${catalog._cache_key || ''}|${uci_st ? uci_st.mtime + ':' + uci_st.size : '0'}|${oaf_st ? oaf_st.mtime + ':' + oaf_st.size : '0'}`;
+			let pcache = _audit_plan_cache.key == plan_key ? _audit_plan_cache.data : null;
+			if (!pcache) {
+				let oaf_loaded = qos.load_oaf_text();
+				let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
+				let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, limit_secs);
+				let cat_name = {};
+				for (let c in (catalog.categories || []))
+					cat_name[c.id] = c.name || c.id;
+				let custom_lim_name = {};
+				for (let cl in (plan.custom_limits || []))
+					custom_lim_name[cl.label] = cl.name || cl.label;
+				pcache = { labels: plan.labels || {}, cat_name, custom_lim_name };
+				_audit_plan_cache = { key: plan_key, data: pcache };
+			}
 			let group_meta = {};
 			for (let g in (audit_mib.groups || [])) {
-				let lbl = g.label || plan.labels['' + g.grp] || ('grp_' + g.grp);
+				let lbl = g.label || pcache.labels['' + g.grp] || ('grp_' + g.grp);
 				let friendly = lbl;
-				if (exists(custom_lim_name, lbl)) friendly = custom_lim_name[lbl];
-				else if (exists(cat_name, lbl)) friendly = cat_name[lbl];
+				if (exists(pcache.custom_lim_name, lbl)) friendly = pcache.custom_lim_name[lbl];
+				else if (exists(pcache.cat_name, lbl)) friendly = pcache.cat_name[lbl];
 				else if (substr(lbl, 0, 4) == 'oaf_' || substr(lbl, 0, 4) == 'oaf:') friendly = 'OAF · ' + substr(lbl, 4);
 				else if (substr(lbl, 0, 4) == 'app_' || substr(lbl, 0, 4) == 'app:') {
 					let ap = catalog.by_id[substr(lbl, 4)];
@@ -2108,13 +2359,6 @@ const methods = {
 				group_meta['' + g.grp] = { grp: g.grp, label: lbl, name: friendly };
 			}
 
-			let now_s = time();
-			let visual = qos.build_audit_visual_stats(events, ip_to_mac, now_s, dev_name_map);
-			let recent_events = length(events) > 10 ? slice(events, 0, 10) : events;
-			for (let re in recent_events) {
-				if (re.mac == '' && ip_to_mac[re.src])
-					re.mac = ip_to_mac[re.src];
-			}
 			let compact_mib = { ...audit_mib };
 			delete compact_mib.by_label;
 
@@ -2153,7 +2397,7 @@ const methods = {
 				ring_summary: {
 					total_in_ring: length(events),
 					unique_devices: length(devices),
-					unique_hosts: length(keys(unique_hosts)),
+					unique_hosts: agg.unique_hosts_cnt,
 					sources: src_counts
 				},
 				visual,
@@ -2174,12 +2418,6 @@ const methods = {
 			ctx.load(auditnas.PACKAGE);
 			let nas_cfg = auditnas.validate(ctx.get_all(auditnas.PACKAGE, 'nas')).config || { ram_max_entries: 4096 };
 			let ram_cap = nas_cfg.ram_max_entries > 4096 ? nas_cfg.ram_max_entries : 4096;
-			let proc_events = qos.parse_audit_log(readfile(qos.dpi_proc_file('audit_log')), 4096);
-			let all = (ram_cap > 4096 || auditnas.list_spool_segments(auditnas.SPOOL_DIR).total_events > 0)
-				? auditnas.read_extended_audit_events(proc_events, auditnas.SPOOL_DIR, ram_cap)
-				: proc_events;
-			let dev_dir = read_lan_device_directory(null);
-			let ip_to_mac = dev_dir.ip_to_mac;
 			let win = qos.parse_uint(req.args.window_sec ?? '0', 0, 86400 * 30) ?? 0;
 			let lim = qos.parse_uint(req.args.limit ?? '120', 10, 500) ?? 120;
 			let off = qos.parse_uint(req.args.offset ?? '0', 0, ram_cap) ?? 0;
@@ -2187,6 +2425,12 @@ const methods = {
 			let ts_to = req.args.ts_to != null ? +req.args.ts_to : 0;
 			let now_s = time();
 			let since_ts = ts_from > 0 ? ts_from : (win > 0 ? (now_s - win) : 0);
+			let proc_events = read_audit_ring_cached(4096);
+			let all = (ram_cap > 4096 || auditnas.list_spool_segments(auditnas.SPOOL_DIR).total_events > 0)
+				? auditnas.read_extended_audit_events(proc_events, auditnas.SPOOL_DIR, ram_cap, { since_ts })
+				: proc_events;
+			let dev_dir = read_lan_device_directory(null);
+			let ip_to_mac = dev_dir.ip_to_mac;
 
 			let dev_names = null;
 			if (trim('' + (req.args.q ?? '')) != '') {
@@ -2226,7 +2470,14 @@ const methods = {
 				queried_at: now_s
 			};
 			if (want_groups) {
-				out.device_groups = qos.build_audit_log_device_groups(res.matched, ip_to_mac, dev_dir, null);
+				let ev_top = length(res.matched) > 0 ? (res.matched[0].seq || 0) : 0;
+				let ev_key = `${ev_top}:${res.total}:${req.args.q || ''}|${req.args.device || ''}|${req.args.grp || 0}|${req.args.source || ''}|${win}|${ts_from}|${ts_to}`;
+				if (_audit_evgrp_cache.key == ev_key && _audit_evgrp_cache.device_groups != null && (now_s - _audit_evgrp_cache.ts) < 15) {
+					out.device_groups = _audit_evgrp_cache.device_groups;
+				} else {
+					out.device_groups = qos.build_audit_log_device_groups(res.matched, ip_to_mac, dev_dir, null);
+					_audit_evgrp_cache = { key: ev_key, ts: now_s, device_groups: out.device_groups };
+				}
 				if (trim('' + (req.args.device ?? '')) != '') {
 					out.target_groups = qos.build_audit_log_target_groups(res.matched);
 					out.device_timeline = qos.build_audit_device_timeline(res.matched, now_s);
@@ -2268,6 +2519,7 @@ const methods = {
 				ctx.set('rtl9617c_qos_v2', sid, 'name', clean);
 			}
 			ctx.commit('rtl9617c_qos_v2');
+			invalidate_runtime_caches();
 			return { ok: true, mac, name: clean, cleared: clean == '' };
 		}
 	},
@@ -2365,6 +2617,7 @@ const methods = {
 			let hw_ok = write_debugfs_cmd(path, `rate ${grp} ${ul} ${dl}`);
 			if (hw_ok && (ul > 0 || dl > 0) && !live.enabled)
 				write_debugfs_cmd(path, 'enable 1');
+			invalidate_runtime_caches();
 
 			return {
 				ok: true,
@@ -2389,8 +2642,12 @@ const methods = {
 				log_ok = write_debugfs_cmd(qos.dpi_proc_file('config'), 'clear_audit');
 			if (log_ok && access(auditlog.RUN_DIR + '/syslog.active', 'r'))
 				system([SYSLOG_INIT, 'clear_queue']);
-			if (scope == 'all' || scope == 'log')
+			if (scope == 'all' || scope == 'log') {
 				system([NAS_INIT, 'clear_spool']);
+				_audit_ring_cache = { top_seq: 0, items: [] };
+				auditnas.clear_spool_cache();
+			}
+			invalidate_runtime_caches();
 			return { ok: mib_ok || log_ok, mib_cleared: mib_ok, log_cleared: log_ok };
 		}
 	},
@@ -2460,6 +2717,7 @@ const methods = {
 				rc |= system([SYSLOG_INIT, 'reload']);
 				rc |= system([NAS_INIT, 'reload']);
 			}
+			invalidate_runtime_caches();
 			return {
 				ok: rc == 0,
 				code: rc,
@@ -2484,9 +2742,26 @@ const methods = {
 			let qos_enabled = qos.is_truthy(gsec.enabled ?? '1');
 			let audit_enabled = qos.is_truthy(asec.enabled ?? '1');
 			let catalog = load_catalog_cached();
-			let oaf_loaded = qos.load_oaf_text();
-			let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
-			let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : [], now_tm);
+			let rtime = router_time_info(now_tm);
+			let uci_st = stat('/etc/config/rtl9617c_qos_v2');
+			let oaf_st = stat('/etc/rtl9617c-qos-v2/custom_oaf.cfg') || stat('/usr/share/rtl9617c-qos-v2/custom_oaf.cfg');
+			let al_key = `${catalog._cache_key || ''}|${uci_st ? uci_st.mtime + ':' + uci_st.size : '0'}|${oaf_st ? oaf_st.mtime + ':' + oaf_st.size : '0'}|${qos_enabled ? 1 : 0}|${rtime.iso_wday}:${rtime.text}`;
+			let al_cache = _applimit_plan_cache.key == al_key ? _applimit_plan_cache.data : null;
+			if (!al_cache) {
+				let oaf_loaded = qos.load_oaf_text();
+				let oaf_parsed = qos.parse_oaf_config(oaf_loaded.text || '', 5);
+				let plan = qos.build_audit_group_plan(app_secs, catalog, oaf_parsed, dsec, qos_enabled ? limit_secs : [], now_tm);
+				let cat_name = {};
+				for (let c in (catalog.categories || []))
+					cat_name[c.id] = c.name || c.id;
+				let norm_rules = [];
+				for (let s in limit_secs)
+					push(norm_rules, qos.normalize_app_limit_rule(s, catalog, now_tm));
+				al_cache = { plan, cat_name, norm_rules };
+				_applimit_plan_cache = { key: al_key, data: al_cache };
+			}
+			let plan = al_cache.plan;
+			let cat_name = al_cache.cat_name;
 			let audit_mib = read_audit_mib_fresh();
 			let dpi = qos.parse_dpi_status(readfile(qos.dpi_proc_file('status')));
 			let dpi_apps = qos.parse_dpi_apps(readfile(qos.dpi_proc_file('apps')));
@@ -2497,13 +2772,8 @@ const methods = {
 			}
 			let fe_summary = read_fe_qos_summary();
 
-			let cat_name = {};
-			for (let c in (catalog.categories || []))
-				cat_name[c.id] = c.name || c.id;
-
 			let rules = [];
-			for (let s in limit_secs) {
-				let nr = qos.normalize_app_limit_rule(s, catalog, now_tm);
+			for (let nr in al_cache.norm_rules) {
 				let is_block = (nr.action == 'block');
 				let active_now = qos_enabled && nr.effective_active;
 				let grp = active_now ? (plan.limit_to_grp[nr.id] || 0) : 0;
@@ -2588,7 +2858,7 @@ const methods = {
 				ok: true,
 				qos_enabled,
 				audit_enabled,
-				router_time: router_time_info(now_tm),
+				router_time: rtime,
 				dpi,
 				block_supported: !!(dpi && dpi.block_supported),
 				blocked_flows_total: (dpi && dpi.blocked_flows) || 0,
@@ -2817,6 +3087,7 @@ const methods = {
 				hw_applied = (rc == 0);
 			}
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return {
 				ok: true,
 				id: sid,
@@ -2848,6 +3119,7 @@ const methods = {
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, id: sid, enabled: en };
 		}
 	},
@@ -2866,6 +3138,7 @@ const methods = {
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'applimit-only']);
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, id: sid };
 		}
 	},
@@ -3042,6 +3315,7 @@ const methods = {
 
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return {
 				ok: rc == 0,
 				code: rc,
@@ -3071,6 +3345,7 @@ const methods = {
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, id: sid, enabled: en };
 		}
 	},
@@ -3089,6 +3364,7 @@ const methods = {
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
 			sync_scheduler_service();
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, id: sid };
 		}
 	},
@@ -3133,6 +3409,7 @@ const methods = {
 			ctx.set('rtl9617c_qos_v2', 'global', 'enabled', en ? '1' : '0');
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);
+			invalidate_runtime_caches();
 			return { ok: rc == 0, code: rc, enabled: en };
 		}
 	},
@@ -3148,6 +3425,7 @@ const methods = {
 			if (!access(path, 'w'))
 				return { ok: false, error: 'crypto debugfs interface unavailable (flash updated kernel)' };
 			let ok = write_debugfs_cmd(path, s);
+			_crypto_static_cache.ts = 0;
 			return ok ? { ok: true, crypto: read_crypto_status() }
 				  : { ok: false, error: last_debugfs_error || 'crypto command failed', crypto: read_crypto_status() };
 		}

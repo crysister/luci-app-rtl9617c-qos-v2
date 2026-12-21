@@ -285,6 +285,7 @@ return view.extend({
 			function(data) { renderLive(data); },
 			null,
 			{
+				statusScope: 'cockpit',
 				extraControls: [
 					function(refreshFn) {
 						lastRefresh = refreshFn;

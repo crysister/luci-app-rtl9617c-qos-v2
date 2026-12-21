@@ -390,7 +390,8 @@ return view.extend({
 					}
 					renderLiveDos(liveMount, next);
 				},
-				combinedForm
+				combinedForm,
+				{ statusScope: 'dos' }
 			);
 		});
 	}

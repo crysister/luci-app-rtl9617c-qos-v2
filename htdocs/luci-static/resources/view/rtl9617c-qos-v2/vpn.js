@@ -368,7 +368,8 @@ return view.extend({
 					renderLiveVpn(liveMount, next);
 					refreshPe();
 				},
-				formNode
+				formNode,
+				{ statusScope: 'vpn' }
 			);
 		});
 	}

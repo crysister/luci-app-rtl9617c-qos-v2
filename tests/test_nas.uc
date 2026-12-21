@@ -127,6 +127,15 @@ if (spdir) {
 	];
 	let merged = nas.read_extended_audit_events(proc_evs, spdir, 16);
 	check('merged_order_dedup', length(merged) == 4 && merged[0].seq == 4 && merged[1].seq == 3 && merged[2].seq == 2 && merged[3].seq == 1, sprintf('%J', map(merged, x => x.seq)));
+
+	/* Cached re-read + since_ts early-stop skips older sealed segments + clear_spool_cache resets */
+	let merged_cached = nas.read_extended_audit_events(proc_evs, spdir, 16);
+	check('merged_cache_hit', length(merged_cached) == 4 && merged_cached[3].seq == 1, sprintf('%J', map(merged_cached, x => x.seq)));
+	let merged_recent = nas.read_extended_audit_events(proc_evs, spdir, 16, { since_ts: 1002 });
+	check('merged_since_ts_prunes_old_seg', length(merged_recent) == 2 && merged_recent[0].seq == 4 && merged_recent[1].seq == 3, sprintf('%J', map(merged_recent, x => x.seq)));
+	nas.clear_spool_cache();
+	let merged_after_clear = nas.read_extended_audit_events(proc_evs, spdir, 16);
+	check('merged_after_cache_clear', length(merged_after_clear) == 4 && merged_after_clear[3].seq == 1);
 }
 
 print(`test_nas: ${passed} passed, ${failed} failed\n`);

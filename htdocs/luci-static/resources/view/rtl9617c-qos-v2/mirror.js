@@ -145,7 +145,7 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('rtl9617c_qos_v2'),
-			L.resolveDefault(q.callStatus(), {})
+			L.resolveDefault(q.callStatusScoped('mirror'), {})
 		]);
 	},
 
@@ -184,6 +184,8 @@ return view.extend({
 		o.datatype = 'range(64,4095)';
 		o.default = '2048';
 
+		renderLiveMirror(liveMount, status);
+
 		return m.render().then(function(formNode) {
 			return q.setupLivePage(
 				_('Hardware Traffic Mirroring'),
@@ -192,7 +194,8 @@ return view.extend({
 				function(next) {
 					renderLiveMirror(liveMount, next);
 				},
-				formNode
+				formNode,
+				{ statusScope: 'mirror', skipInitialFetch: true }
 			);
 		});
 	}

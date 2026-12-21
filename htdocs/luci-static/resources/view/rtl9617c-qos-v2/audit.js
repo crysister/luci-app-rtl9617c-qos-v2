@@ -452,7 +452,10 @@ return view.extend({
 			}
 		}
 
+		var eventsReqSeq = 0;
+
 		function fetchEvents() {
+			var reqSeq = ++eventsReqSeq;
 			state.eventsLoading = true;
 			var lim = state.tab === 'visual' ? 12 : state.pageLimit;
 			var off = state.tab === 'visual' ? 0 : state.pageOffset;
@@ -467,6 +470,8 @@ return view.extend({
 				Number(state.filterTsFrom || 0),
 				Number(state.filterTsTo || 0)
 			).then(function(res) {
+				if (reqSeq !== eventsReqSeq)
+					return;
 				state.eventsLoading = false;
 				if (res && res.ok) {
 					state.events = res.items || [];
@@ -482,6 +487,8 @@ return view.extend({
 				if (state.tab === 'logs' || state.tab === 'visual')
 					renderTabBody();
 			}).catch(function() {
+				if (reqSeq !== eventsReqSeq)
+					return;
 				state.eventsLoading = false;
 				if (state.tab === 'logs' || state.tab === 'visual')
 					renderTabBody();
@@ -3013,7 +3020,7 @@ return view.extend({
 			renderFilterBar();
 			if (state.tab === 'visual' || state.tab === 'ranking' || state.tab === 'devices')
 				renderTabBody();
-			if (state.tab === 'visual' && hasActiveFilters())
+			if (state.tab === 'visual' && hasActiveFilters() && !state.eventsLoading)
 				fetchEvents();
 			if (!state.cfgDirty)
 				renderConfigCard();
@@ -3033,6 +3040,7 @@ return view.extend({
 			null,
 			{
 				interval: 4,
+				skipInitialFetch: true,
 				fetcher: callAuditStatus,
 				hideApply: true,
 				eyebrow: _('RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI'),

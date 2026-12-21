@@ -279,7 +279,8 @@ return view.extend({
 				_('Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate.'),
 				liveMount,
 				function(data) { renderLive(data); },
-				formNode
+				formNode,
+				{ statusScope: 'ports' }
 			);
 		});
 	}

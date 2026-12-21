@@ -760,6 +760,7 @@ return view.extend({
 			null,
 			{
 				interval: 4,
+				skipInitialFetch: true,
 				fetcher: function() { return callHostStatus(); },
 				extraControls: [
 					function(refresh) {

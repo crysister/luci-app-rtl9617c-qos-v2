@@ -60,16 +60,29 @@ function fetchFullCatalogPaged() {
 	var pageSize = 600;
 	var acc = { version: '', source: '', custom: false, categories: [], apps: [] };
 
+	function runBatches(offsets, idx) {
+		if (idx >= offsets.length)
+			return Promise.resolve(acc);
+		var batch = offsets.slice(idx, idx + 3);
+		return Promise.all(batch.map(function(off) {
+			return qos.callAppCatalogFull(off, pageSize);
+		})).then(function(results) {
+			for (var r = 0; r < results.length; r++) {
+				var res = results[r];
+				if (!res || !res.ok)
+					throw new Error((res && res.error) || _('Empty response'));
+				var chunk = res.apps || [];
+				for (var i = 0; i < chunk.length; i++)
+					acc.apps.push(chunk[i]);
+			}
+			return runBatches(offsets, idx + 3);
+		});
+	}
+
 	function nextChunk(offset) {
 		return qos.callAppCatalogFull(offset, pageSize).then(function(res) {
 			if (!res || !res.ok)
 				throw new Error((res && res.error) || _('Empty response'));
-			if (offset === 0) {
-				acc.version = res.version || '';
-				acc.source = res.source || '';
-				acc.custom = !!res.custom;
-				acc.categories = res.categories || [];
-			}
 			var chunk = res.apps || [];
 			for (var i = 0; i < chunk.length; i++)
 				acc.apps.push(chunk[i]);
@@ -79,7 +92,28 @@ function fetchFullCatalogPaged() {
 		});
 	}
 
-	return nextChunk(0);
+	return qos.callAppCatalogFull(0, pageSize).then(function(res) {
+		if (!res || !res.ok)
+			throw new Error((res && res.error) || _('Empty response'));
+		acc.version = res.version || '';
+		acc.source = res.source || '';
+		acc.custom = !!res.custom;
+		acc.categories = res.categories || [];
+		var chunk = res.apps || [];
+		for (var i = 0; i < chunk.length; i++)
+			acc.apps.push(chunk[i]);
+		if (!res.has_more || chunk.length === 0)
+			return acc;
+		var nextOff = res.next_offset || chunk.length;
+		var total = Number(res.total_apps || 0);
+		if (total > nextOff) {
+			var offsets = [];
+			for (var off = nextOff; off < total; off += pageSize)
+				offsets.push(off);
+			return runBatches(offsets, 0);
+		}
+		return nextChunk(nextOff);
+	});
 }
 
 /* Split >36 KB batch imports into ubus-safe chunks (<32 KB per RPC). */
@@ -232,6 +266,23 @@ function openCatalogManager(initialTab, onDirtyClose) {
 		var canWrite = L.hasViewPermission();
 		var listMount = E('div', { class: 'rq-cat-list-wrap' });
 		var composing = false;
+		var searchTimer = null;
+
+		for (var si = 0; si < apps.length; si++) {
+			var sa = apps[si];
+			if (sa._msearch == null) {
+				sa._msearch = [
+					sa.name || '',
+					sa.name ? _(sa.name) : '',
+					sa.id || '',
+					catNameMap[sa.cat] || '',
+					sa.cat || '',
+					(sa.domains || []).join(' '),
+					(sa.tcp || []).join(' '),
+					(sa.udp || []).join(' ')
+				].join(' ').toLowerCase();
+			}
+		}
 
 		function renderList() {
 			var qLower = (state.query || '').trim().toLowerCase();
@@ -240,19 +291,7 @@ function openCatalogManager(initialTab, onDirtyClose) {
 					return false;
 				if (!qLower)
 					return true;
-				if ((a.name || '').toLowerCase().indexOf(qLower) >= 0)
-					return true;
-				if ((a.id || '').toLowerCase().indexOf(qLower) >= 0)
-					return true;
-				if ((catNameMap[a.cat] || '').toLowerCase().indexOf(qLower) >= 0)
-					return true;
-				if ((a.cat || '').toLowerCase().indexOf(qLower) >= 0)
-					return true;
-				if ((a.domains || []).some(function(d) { return d.toLowerCase().indexOf(qLower) >= 0; }))
-					return true;
-				if ((a.tcp || []).concat(a.udp || []).some(function(p) { return String(p).toLowerCase().indexOf(qLower) >= 0; }))
-					return true;
-				return false;
+				return a._msearch.indexOf(qLower) >= 0;
 			});
 
 			var visible = filtered.slice(0, state.limit);
@@ -411,7 +450,11 @@ function openCatalogManager(initialTab, onDirtyClose) {
 				if (composing) return;
 				state.query = ev.target.value;
 				state.limit = 80;
-				renderList();
+				if (searchTimer) window.clearTimeout(searchTimer);
+				searchTimer = window.setTimeout(function() {
+					searchTimer = null;
+					renderList();
+				}, 110);
 			}
 		});
 
@@ -618,11 +661,49 @@ function openCatalogManager(initialTab, onDirtyClose) {
 				selected: c.id === 'custom' ? 'selected' : null
 			}, [(c.name ? _(c.name) : c.id) + ' (' + c.id + ')']);
 		}));
-		var targetAppSel = E('select', {}, [
-			E('option', { value: '' }, [_('Create New App (enter name on right)')])
-		].concat(apps.map(function(a) {
-			return E('option', { value: a.id }, [(a.name ? _(a.name) : a.id) + ' (' + a.id + ')']);
-		})));
+		var targetAppSel = E('select', {});
+		var targetFilterTimer = null;
+		function populateTargetAppSel(q) {
+			var prev = targetAppSel.value || '';
+			var ql = String(q || '').trim().toLowerCase();
+			var opts = [E('option', { value: '' }, [_('Create New App (enter name on right)')])];
+			var count = 0;
+			var hasPrev = (prev === '');
+			for (var ai = 0; ai < apps.length; ai++) {
+				var a = apps[ai];
+				var lbl = (a.name ? _(a.name) : a.id) + ' (' + a.id + ')';
+				if (ql && lbl.toLowerCase().indexOf(ql) < 0 && String(a.name || '').toLowerCase().indexOf(ql) < 0)
+					continue;
+				if (a.id === prev) hasPrev = true;
+				opts.push(E('option', { value: a.id, selected: a.id === prev ? 'selected' : null }, [lbl]));
+				if (++count >= 100) break;
+			}
+			if (!hasPrev && prev) {
+				for (var bi = 0; bi < apps.length; bi++) {
+					if (apps[bi].id === prev) {
+						opts.splice(1, 0, E('option', { value: prev, selected: 'selected' }, [
+							(apps[bi].name ? _(apps[bi].name) : prev) + ' (' + prev + ')'
+						]));
+						break;
+					}
+				}
+			}
+			dom.content(targetAppSel, opts);
+		}
+		populateTargetAppSel('');
+		var targetAppFilter = E('input', {
+			type: 'search',
+			style: 'margin-bottom:4px',
+			placeholder: _('Search name, ID, domain, or port…'),
+			input: function(ev) {
+				var v = ev.target.value;
+				if (targetFilterTimer) window.clearTimeout(targetFilterTimer);
+				targetFilterTimer = window.setTimeout(function() {
+					targetFilterTimer = null;
+					populateTargetAppSel(v);
+				}, 110);
+			}
+		});
 		var targetNameInp = E('input', { type: 'text', placeholder: _('For new group, e.g., Intranet') });
 		var textArea = E('textarea', {
 			style: 'min-height:170px',
@@ -649,7 +730,7 @@ function openCatalogManager(initialTab, onDirtyClose) {
 
 		var targetWrap = E('div', { class: 'rq-cat-form-grid' }, [
 			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Default Category')]), defCatSel]),
-			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Append to Existing App (Optional)')]), targetAppSel]),
+			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Append to Existing App (Optional)')]), targetAppFilter, targetAppSel]),
 			E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('New App Name')]), targetNameInp])
 		]);
 
@@ -1949,8 +2030,22 @@ return view.extend({
 
 		var catById = {};
 		var appById = {};
-		(catalog.categories || []).forEach(function(c) { catById[c.id] = c; });
-		(catalog.apps || []).forEach(function(a) { appById[a.id] = a; });
+		var catLabelById = {};
+		(catalog.categories || []).forEach(function(c) {
+			catById[c.id] = c;
+			catLabelById[c.id] = c.name ? _(c.name) : c.id;
+		});
+		var catalogApps = catalog.apps || [];
+		for (var ci = 0; ci < catalogApps.length; ci++) {
+			var ca = catalogApps[ci];
+			appById[ca.id] = ca;
+			if (ca._search == null) {
+				var dispName = ca.name ? _(ca.name) : ca.id;
+				var cname = catLabelById[ca.cat] || ca.cat || '';
+				ca._dispName = dispName;
+				ca._search = (String(ca.name || '') + ' ' + dispName + ' ' + ca.id + ' ' + cname + ' ' + (ca.cat || '')).toLowerCase();
+			}
+		}
 		var catIndex = {
 			catById: catById,
 			appById: appById,
@@ -2263,12 +2358,97 @@ return view.extend({
 			o.value(cat.id, _('%s (%d · Q%d)').format(cat.name ? _(cat.name) : cat.id, cat.count || 0, cat.default_cos != null ? cat.default_cos : 5));
 		});
 		o.depends('match_type', 'category');
-		o = sApp.option(form.ListValue, 'app_id', _('Application'));
-		(catalog.apps || []).forEach(function(a) {
-			var cname = catById[a.cat] ? (catById[a.cat].name ? _(catById[a.cat].name) : a.cat) : a.cat;
-			o.value(a.id, _('[%s] %s (%d domains / %d ports)').format(cname, a.name ? _(a.name) : a.id, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0)));
-		});
+		o = sApp.option(form.Value, 'app_id', _('Application'));
 		o.depends('match_type', 'app');
+		o.rmempty = false;
+		o.textvalue = function(section_id) {
+			var val = this.cfgvalue(section_id);
+			if (!val) return '—';
+			var a = appById[val];
+			if (!a) return val;
+			var cname = catLabelById[a.cat] || a.cat || '';
+			return _('[%s] %s (%d domains / %d ports)').format(cname, a._dispName || a.id, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0));
+		};
+		o.renderWidget = function(section_id, option_index, cfgvalue) {
+			var curVal = cfgvalue != null ? String(cfgvalue) : '';
+			var hiddenEl = new ui.Hiddenfield(curVal, { id: this.cbid(section_id) });
+			var hiddenNode = hiddenEl.render();
+			var selectedEl = E('div', { class: 'rq-note', style: 'margin:0 0 6px;font-weight:600' });
+			var listEl = E('div', {
+				style: 'max-height:220px;overflow-y:auto;border:1px solid var(--rq-border, rgba(148,163,184,.28));border-radius:6px;margin-top:6px;padding:4px'
+			});
+			var query = '';
+			var composing = false;
+			var timer = null;
+
+			function formatAppLabel(a) {
+				var cname = catLabelById[a.cat] || a.cat || '';
+				return _('[%s] %s (%d domains / %d ports)').format(cname, a._dispName || a.id, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0));
+			}
+
+			function updateSelected() {
+				var a = curVal ? appById[curVal] : null;
+				selectedEl.textContent = a ? formatAppLabel(a) : (curVal || '—');
+			}
+
+			function pickApp(id) {
+				curVal = id;
+				hiddenEl.setValue(id);
+				updateSelected();
+				renderMatches();
+				hiddenNode.dispatchEvent(new CustomEvent('widget-change', { bubbles: true }));
+			}
+
+			function renderMatches() {
+				var ql = query.trim().toLowerCase();
+				var matched = [];
+				for (var i = 0; i < catalogApps.length; i++) {
+					var a = catalogApps[i];
+					if (!ql || a._search.indexOf(ql) >= 0)
+						matched.push(a);
+				}
+				var shown = matched.slice(0, 80);
+				if (curVal && appById[curVal] && !shown.some(function(x) { return x.id === curVal; }))
+					shown.unshift(appById[curVal]);
+				var rows = shown.map(function(a) {
+					var active = (a.id === curVal);
+					var cname = catLabelById[a.cat] || a.cat || '';
+					return E('div', {
+						class: 'rq-applim-pick-row' + (active ? ' is-sel' : ''),
+						style: 'cursor:pointer',
+						click: function() { pickApp(a.id); }
+					}, [
+						E('span', { class: 'rq-applim-pick-name' }, [a._dispName || a.id]),
+						E('span', { class: 'rq-applim-pick-meta' }, [
+							_('%s · %d domains / %d ports').format(cname, a.d_cnt || 0, (a.t_cnt || 0) + (a.u_cnt || 0))
+						])
+					]);
+				});
+				if (!rows.length)
+					rows.push(E('div', { class: 'rq-applim-pick-empty' }, [_('No matching applications found.')]));
+				else if (matched.length > 80)
+					rows.push(E('div', { class: 'rq-applim-pick-empty' }, [_('Showing first 80 of %d matches — type to narrow down.').format(matched.length)]));
+				dom.content(listEl, rows);
+			}
+
+			var searchInp = E('input', {
+				type: 'search',
+				class: 'cbi-input-text',
+				placeholder: _('Search name, ID, domain, or port…'),
+				compositionstart: function() { composing = true; },
+				compositionend: function(ev) { composing = false; query = ev.target.value; renderMatches(); },
+				input: function(ev) {
+					if (composing) return;
+					query = ev.target.value;
+					if (timer) window.clearTimeout(timer);
+					timer = window.setTimeout(function() { timer = null; renderMatches(); }, 110);
+				}
+			});
+
+			updateSelected();
+			renderMatches();
+			return E('div', {}, [hiddenNode, selectedEl, searchInp, listEl]);
+		};
 		o = sApp.option(form.ListValue, 'cos', _('Target Queue'));
 		for (var cc = 7; cc >= 0; cc--) o.value(String(cc), COS_LABELS[String(cc)]);
 		o.default = '6'; o.rmempty = false;
@@ -2310,11 +2490,11 @@ return view.extend({
 				dpiFormWrap.style.display = lastDpiAvail ? '' : 'none';
 			return qos.setupLivePage(
 				_('DPI Engine, App Catalog & Classification Rules'),
-				_('Manage & apply the 302-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.'),
+				_('Manage & apply the %d-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.').format(catIndex.appCount || 302),
 				liveMount,
 				function(next) { renderTopLive(next); },
 				formNode,
-				{ interval: 8 }
+				{ interval: 8, statusScope: 'rules' }
 			);
 		});
 	}

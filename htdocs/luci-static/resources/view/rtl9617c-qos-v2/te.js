@@ -354,7 +354,8 @@ return view.extend({
 				function(next) {
 					renderLiveTe(liveMount, next);
 				},
-				formNode
+				formNode,
+				{ statusScope: 'te' }
 			);
 		});
 	}

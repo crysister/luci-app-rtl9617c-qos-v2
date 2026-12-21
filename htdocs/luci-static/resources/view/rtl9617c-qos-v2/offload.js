@@ -331,7 +331,8 @@ return view.extend({
 					renderLiveOffload(liveMount, next);
 					refreshPe();
 				},
-				formNode
+				formNode,
+				{ statusScope: 'offload' }
 			);
 		});
 	}
