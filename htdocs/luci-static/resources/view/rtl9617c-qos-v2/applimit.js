@@ -570,9 +570,7 @@ return view.extend({
 						return E('option', { value: c.id, selected: draft.category === c.id ? 'selected' : null }, [
 							_('%s (%d apps)').format(c.name ? _(c.name) : c.id, c.count || 0)
 						]);
-					}).concat([
-						E('option', { value: 'custom', selected: draft.category === 'custom' ? 'selected' : null }, [_('Custom Category')])
-					]));
+					}));
 					targetSection = E('div', { class: 'rq-cat-field' }, [
 						E('label', {}, [_('Target Application Category (Uses Built-in POL2 Slots 1–10)')]),
 						catSel,

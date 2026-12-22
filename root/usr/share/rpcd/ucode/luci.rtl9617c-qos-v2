@@ -1571,62 +1571,6 @@ const methods = {
 		}
 	},
 
-	oaf_get: {
-		call: function() {
-			let loaded = qos.load_oaf_text();
-			let parsed = qos.parse_oaf_config(loaded.text, 5);
-			return {
-				ok: true,
-				custom: loaded.custom,
-				path: loaded.path,
-				text: loaded.text,
-				dom_count: length(parsed.doms),
-				sig_count: length(parsed.sigs),
-				app_count: length(parsed.apps),
-				warnings: parsed.warnings
-			};
-		}
-	},
-
-	oaf_save: {
-		args: { text: '' },
-		call: function(req) {
-			if (!access(qos.dpi_proc_file('status'), 'r'))
-				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded (pure hardware QoS mode)' };
-			let raw = '' + (req.args.text ?? '');
-			if (length(raw) > 262144)
-				return { ok: false, error: 'OAF config exceeds 256 KB limit' };
-			let parsed = qos.parse_oaf_config(raw, 5);
-			let target = qos.oaf_custom_path();
-			if (!write_whole_file(target, raw, 0644))
-				return { ok: false, error: 'failed to save ' + target };
-			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'dpi-only']);
-			invalidate_runtime_caches();
-			return {
-				ok: rc == 0,
-				code: rc,
-				dom_count: length(parsed.doms),
-				sig_count: length(parsed.sigs),
-				app_count: length(parsed.apps),
-				warnings: parsed.warnings
-			};
-		}
-	},
-
-	oaf_reset: {
-		call: function() {
-			if (!access(qos.dpi_proc_file('status'), 'r'))
-				return { ok: false, error: 'kmod-rtl9617c-dpi is not loaded' };
-			let target = qos.oaf_custom_path();
-			if (access(target, 'r'))
-				unlink(target);
-			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'dpi-only']);
-			invalidate_runtime_caches();
-			let loaded = qos.load_oaf_text();
-			return { ok: rc == 0, text: loaded.text, custom: false };
-		}
-	},
-
 	apply: {
 		call: function() {
 			let rc = system(['/etc/init.d/rtl9617c-qos-v2', 'reload']);

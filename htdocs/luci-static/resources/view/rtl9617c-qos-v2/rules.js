@@ -940,8 +940,7 @@ function buildDpiRollup(data, catIndex) {
 	var out = {
 		byRawApp: {},
 		byCat: {},
-		byCos: {},
-		oaf: { hits: 0, bytes: 0, apps: [] }
+		byCos: {}
 	};
 	var list = (data && data.dpi_apps) || [];
 
@@ -968,10 +967,6 @@ function buildDpiRollup(data, catIndex) {
 				out.byCat[meta.cat].bytes += Number(a.bytes || 0);
 				out.byCat[meta.cat].apps.push(a);
 			}
-		} else if (aid.indexOf('oaf_') === 0) {
-			out.oaf.hits += Number(a.hits || 0);
-			out.oaf.bytes += Number(a.bytes || 0);
-			out.oaf.apps.push(a);
 		}
 	}
 	return out;
@@ -1044,7 +1039,7 @@ function openRuleDrilldownModal(spec, hints, dpiAvail) {
 
 	function availableTabs(d) {
 		var tabs = [];
-		var hasApps = (d.kind === 'app_rule' || d.kind === 'app_dom' || d.kind === 'oaf' || d.kind === 'dpi_dynamic');
+		var hasApps = (d.kind === 'app_rule' || d.kind === 'app_dom' || d.kind === 'dpi_dynamic');
 		var hasIps = !!(d.set_elems && ((d.set_elems.v4_total || 0) + (d.set_elems.v6_total || 0) > 0 || d.kind === 'app_dom'));
 		var hasNft = (d.nft_rules && d.nft_rules.length > 0) || d.kind === 'console' || d.kind === 'classify';
 
@@ -1119,13 +1114,9 @@ function openRuleDrilldownModal(spec, hints, dpiAvail) {
 				if (a.sig_cnt > 0)
 					sigChips.push(E('span', { class: 'rq-cat-chip' }, [_('%d byte/port sigs').format(a.sig_cnt)]));
 
-				var originTag = null;
-				if (a.origin === 'oaf_overlap')
-					originTag = E('span', { class: 'rq-drill-tag is-warn', title: _('Matched first by custom_oaf.cfg rule sharing overlapping domains') }, [_('OAF Priority')]);
-				else if (a.origin === 'oaf')
-					originTag = E('span', { class: 'rq-drill-tag is-accent' }, ['OAF']);
-				else if (a.origin === 'dynamic')
-					originTag = E('span', { class: 'rq-drill-tag is-accent' }, [_('Dynamic')]);
+				var originTag = (a.origin === 'dynamic')
+					? E('span', { class: 'rq-drill-tag is-accent' }, [_('Dynamic')])
+					: null;
 
 				var hitText = [];
 				if ((a.hits || 0) > 0)
@@ -1657,7 +1648,7 @@ function openRuleDrilldownModal(spec, hints, dpiAvail) {
 		startTimer();
 }
 
-function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
+function renderActiveRulesTable(data, catIndex, hints) {
 	var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 	var dpi = (data && data.dpi) || {};
 	var dpiAvail = !!dpi.available;
@@ -1826,48 +1817,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 		}));
 	});
 
-	/* 3. Native OpenAppFilter (custom_oaf.cfg) engine row */
-	var oafAppsCnt = (oafMeta && oafMeta.app_count) || 0;
-	var oafDomCnt = (oafMeta && oafMeta.dom_count) || 0;
-	var oafSigCnt = (oafMeta && oafMeta.sig_count) || 0;
-	if (dpiAvail && (oafAppsCnt > 0 || oafDomCnt > 0 || oafSigCnt > 0 || rollup.oaf.hits > 0)) {
-		var oafTitle = _('OpenAppFilter (feature.cfg)');
-		var oafDetail = _('%d apps · %d domains · %d byte/port sigs').format(oafAppsCnt, oafDomCnt, oafSigCnt);
-		var oafHw = { ul_bytes: 0, dl_bytes: 0, total_bytes: 0 };
-		if (auditMib.available && auditMib.enabled) {
-			(auditMib.groups || []).forEach(function(g) {
-				var gl = String(g.label || '');
-				if (gl.indexOf('oaf_') === 0 || gl.indexOf('oaf:') === 0) {
-					oafHw.ul_bytes += Number(g.ul_bytes || 0);
-					oafHw.dl_bytes += Number(g.dl_bytes || 0);
-					oafHw.total_bytes += Number(g.total_bytes || 0);
-				}
-			});
-		}
-		rows.push(makeRow([
-			E('td', {}, [E('strong', {}, [oafTitle])]),
-			E('td', {}, [dpi.available && dpi.enabled ? qos.badge(_('Active'), 'good') : qos.badge(_('Paused'), 'warn')]),
-			E('td', {}, [E('span', { class: 'rq-drill-tag is-accent' }, [_('Per-Rule @Q')])]),
-			E('td', { class: 'rq-wrap' }, [
-				E('div', { class: 'rq-mono' }, [oafDetail]),
-				renderMiniHitChips(rollup.oaf.apps, 4)
-			]),
-			E('td', { class: 'rq-mono' }, [
-				rollup.oaf.hits > 0
-					? _('%d DPI (%d apps)').format(rollup.oaf.hits, rollup.oaf.apps.length)
-					: _('0 DPI hits')
-			]),
-			renderTrafficCell(rollup.oaf.bytes, oafHw)
-		], {
-			kind: 'oaf',
-			id: 'oaf',
-			cos: -1,
-			title: oafTitle,
-			subtitle: oafDetail
-		}));
-	}
-
-	/* 4. Kernel Dynamic Protection (Anti-BT / Elephant / PPS Guard / Manual) */
+	/* 3. Kernel Dynamic Protection (Anti-BT / Elephant / PPS Guard / Manual) */
 	if (dpi.available && dpi.enabled) {
 		var dynHits = (dpi.bt_hits || 0) + (dpi.elephant_hits || 0) + (dpi.pps_guard_hits || 0) + (dpi.manual_overrides || 0);
 		var dynBytes = 0;
@@ -1905,7 +1855,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 		}));
 	}
 
-	/* 5. Console game boost entries */
+	/* 4. Console game boost entries */
 	uci.sections('rtl9617c_qos_v2', 'console_game', function(sec) {
 		var id = sec['.name'];
 		var enabled = sec.enabled !== '0';
@@ -1933,7 +1883,7 @@ function renderActiveRulesTable(data, catIndex, oafMeta, hints) {
 		}));
 	});
 
-	/* 6. Custom classify entries */
+	/* 5. Custom classify entries */
 	uci.sections('rtl9617c_qos_v2', 'classify', function(sec) {
 		var id = sec['.name'];
 		var enabled = sec.enabled !== '0';
@@ -2017,16 +1967,14 @@ return view.extend({
 		});
 		return Promise.all([
 			uci.load('rtl9617c_qos_v2'),
-			qos.callOafGet().catch(function() { return { ok: false, text: '' }; }),
 			loadCatalogSafe,
 			qos.callHostHints().catch(function() { return {}; })
 		]);
 	},
 
 	render: function(loaded) {
-		var oafInit = loaded[1] || {};
-		var catalog = loaded[2] || { categories: [], apps: [] };
-		var hints = qos.normalizeHints(loaded[3]);
+		var catalog = loaded[1] || { categories: [], apps: [] };
+		var hints = qos.normalizeHints(loaded[2]);
 
 		var catById = {};
 		var appById = {};
@@ -2057,73 +2005,6 @@ return view.extend({
 
 		var statusMount = E('div');
 		var liveMount = E('div');
-		var oafArea = E('textarea', { class: 'rq-oaf-area', spellcheck: 'false' }, [oafInit.text || '']);
-		var oafBadge = E('span', { class: 'rq-badge rq-info' }, [
-			_('%d domains · %d byte sigs · %d apps').format(oafInit.dom_count || 0, oafInit.sig_count || 0, oafInit.app_count || 0)
-		]);
-		var oafMsg = E('div', { class: 'rq-note' }, [
-			oafInit.custom ? _('Active file: %s (custom)').format(oafInit.path || '/etc/rtl9617c-qos-v2/custom_oaf.cfg')
-				: _('Active file: built-in defaults (saving creates /etc/rtl9617c-qos-v2/custom_oaf.cfg)')
-		]);
-
-		var oafMeta = {
-			dom_count: oafInit.dom_count || 0,
-			sig_count: oafInit.sig_count || 0,
-			app_count: oafInit.app_count || 0
-		};
-
-		function saveOaf() {
-			qos.callOafSave(oafArea.value).then(function(res) {
-				if (res && res.ok) {
-					oafMeta.dom_count = res.dom_count || 0;
-					oafMeta.sig_count = res.sig_count || 0;
-					oafMeta.app_count = res.app_count || 0;
-					oafBadge.textContent = _('%d domains · %d byte sigs · %d apps').format(oafMeta.dom_count, oafMeta.sig_count, oafMeta.app_count);
-					oafMsg.textContent = (res.warnings && res.warnings.length)
-						? _('Hot-reloaded with warnings: %s').format(res.warnings.slice(0, 3).join(' | '))
-						: _('Hot-reloaded into kmod-rtl9617c-dpi cleanly with zero connection drops.');
-					ui.addNotification(null, E('p', {}, [_('OpenAppFilter rules saved and hot-reloaded into kernel DPI engine.')]), 'info');
-				} else {
-					ui.addNotification(null, E('p', {}, [_('OAF save failed: %s').format(res ? res.error : '')]), 'error');
-				}
-			}).catch(function(err) {
-				ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
-			});
-		}
-
-		function resetOaf() {
-			qos.callOafReset().then(function(res) {
-				if (res && res.ok) {
-					oafArea.value = res.text || '';
-					ui.addNotification(null, E('p', {}, [_('Restored default OpenAppFilter signatures.')]), 'info');
-				} else {
-					ui.addNotification(null, E('p', {}, [_('Failed: %s').format((res && res.error) ? res.error : _('Unknown error'))]), 'error');
-				}
-			}).catch(function(err) {
-				ui.addNotification(null, E('p', {}, [err && err.message ? err.message : String(err)]), 'error');
-			});
-		}
-
-		var canWrite = L.hasViewPermission();
-		var oafSaveBtn = E('button', { type: 'button', class: 'btn cbi-button cbi-button-apply rq-btn-sm', disabled: 'disabled', click: saveOaf }, [_('Save & Hot-Reload DPI')]);
-		var oafResetBtn = E('button', { type: 'button', class: 'btn cbi-button rq-btn-sm', disabled: 'disabled', click: resetOaf }, [_('Restore Default OAF Rules')]);
-		var oafNoDpiNote = E('div', { class: 'rq-cat-result is-error', style: 'display:none;margin-bottom:10px' }, [
-			E('strong', {}, [_('Pure Hardware QoS Mode (No Kernel DPI): ')]),
-			_('OpenAppFilter byte signatures require kmod-rtl9617c-dpi (not installed in pure hardware QoS mode).')
-		]);
-
-		var oafCard = qos.card(_('OpenAppFilter (feature.cfg) Live Signature Editor'), oafBadge, [
-			oafNoDpiNote,
-			E('p', { class: 'rq-note', style: 'margin-top:0' }, [
-				_('Complements the visual App Signature Catalog above with native OAF byte-offset signatures (e.g. 00:33|01:66), URI literals, port ranges, and @Q0..@Q7 queue overrides. Hot-reloads atomically via RCU.')
-			]),
-			oafArea,
-			oafMsg,
-			E('div', { class: 'rq-actions-row' }, [
-				oafSaveBtn,
-				oafResetBtn
-			])
-		]);
 
 		var dpiFormWrap = null;
 		var lastDpiAvail = false;
@@ -2132,7 +2013,6 @@ return view.extend({
 			var dpi = (data && data.dpi) || {};
 			var dpiKnown = !!(data && data.dpi);
 			var dpiAvail = dpiKnown && !!dpi.available;
-			var dpiMissing = dpiKnown && !dpi.available;
 			lastDpiAvail = dpiAvail;
 			var nft = (data && data.nft) || { active: false, rules: {}, app_sets: {}, app_ip_total: 0 };
 			var activeAppRules = 0;
@@ -2141,9 +2021,6 @@ return view.extend({
 					activeAppRules++;
 			});
 
-			oafSaveBtn.disabled = !canWrite || !dpiAvail;
-			oafResetBtn.disabled = !canWrite || !dpiAvail;
-			oafNoDpiNote.style.display = dpiMissing ? '' : 'none';
 			if (dpiFormWrap)
 				dpiFormWrap.style.display = dpiAvail ? '' : 'none';
 
@@ -2191,7 +2068,7 @@ return view.extend({
 								: _('Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
 							: (appSetSummary.length
 								? _('Hardware-Only Mode: DNS nftset + %d port rules · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
-								: _('Hardware-Only Mode: applying rules feeds dnsmasq nftset and nftables port rules (%d apps · %d ports). Install kmod-rtl9617c-dpi to add first-packet TLS/QUIC SNI and OAF DPI.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
+								: _('Hardware-Only Mode: applying rules feeds dnsmasq nftset and nftables port rules (%d apps · %d ports). Install kmod-rtl9617c-dpi to add first-packet TLS/QUIC SNI and HTTP Host DPI.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
 					]),
 					E('div', { class: 'rq-actions-row' }, [
 						E('button', {
@@ -2223,8 +2100,8 @@ return view.extend({
 				]),
 				E('p', { class: 'rq-note' }, [
 					dpiAvail
-						? _('SNI %d · QUIC %d · HTTP %d · OAF %d · Anti-BT %d · Active nft: %d').format(
-							dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.oaf_hits || 0, dpi.bt_hits || 0,
+						? _('SNI %d · QUIC %d · HTTP %d · Anti-BT %d · Active nft: %d').format(
+							dpi.sni_hits || 0, dpi.quic_hits || 0, dpi.http_hits || 0, dpi.bt_hits || 0,
 							Object.keys(nft.rules || {}).length)
 						: _('Pure hardware QoS mode active: L3FE/L3TE hardware queues, dnsmasq nftset, Host Policing, Port Shaper, and WRED run at wire speed with zero DPI overhead.')
 				]),
@@ -2238,11 +2115,11 @@ return view.extend({
 
 			dom.content(statusMount, [
 				E('div', { class: 'rq-grid' }, [catCard, dpiCard]),
-				renderActiveRulesTable(data, catIndex, oafMeta, hints)
+				renderActiveRulesTable(data, catIndex, hints)
 			]);
 		}
 
-		dom.content(liveMount, [statusMount, oafCard]);
+		dom.content(liveMount, [statusMount]);
 
 		/* UCI Form */
 		var m = new form.Map('rtl9617c_qos_v2');
@@ -2253,7 +2130,7 @@ return view.extend({
 		sDpi.anonymous = false;
 
 		var o = sDpi.option(form.Flag, 'enabled', _('Enable Kernel First-Packet DPI'),
-			_('Inspects initial packets of new connections for TLS SNI, HTTP Host, OAF byte signatures, and BitTorrent/WebRTC/UDP P2P, then hands steady-state traffic to L3FE hardware (0% CPU).'));
+			_('Inspects initial packets of new connections for TLS SNI, HTTP Host, and BitTorrent/WebRTC/UDP P2P, then hands steady-state traffic to L3FE hardware (0% CPU).'));
 		o.default = '1'; o.rmempty = false;
 
 		o = sDpi.option(form.Flag, 'delay_offload', _('Delay Hardware Flow Offload Until Classified'),
@@ -2490,7 +2367,7 @@ return view.extend({
 				dpiFormWrap.style.display = lastDpiAvail ? '' : 'none';
 			return qos.setupLivePage(
 				_('DPI Engine, App Catalog & Classification Rules'),
-				_('Manage & apply the %d-app signature catalog (TLS SNI + dnsmasq nftset + ports), live OpenAppFilter byte-offset rules, dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.').format(catIndex.appCount || 302),
+				_('Manage & apply the %d-app signature catalog (TLS SNI + dnsmasq nftset + ports), dynamic anti-bufferbloat protections, and custom IPv6-suffix rules.').format(catIndex.appCount || 302),
 				liveMount,
 				function(next) { renderTopLive(next); },
 				formNode,

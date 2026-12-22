@@ -25,9 +25,6 @@ var callQuickHostLimitRpc = decl('quick_host_limit', ['mac', 'name', 'ingress_kb
 var callQuickConsoleBoostRpc = decl('quick_console_boost', ['ip', 'mac', 'name', 'cos', 'remove']);
 var callApplyQueuePresetRpc = decl('apply_queue_preset', ['preset', 'strict_bands', 'ports']);
 var callResetCountersRpc = decl('reset_counters');
-var callOafGetRpc = decl('oaf_get');
-var callOafSaveRpc = decl('oaf_save', ['text']);
-var callOafResetRpc = decl('oaf_reset');
 var callApplyRpc = decl('apply');
 var callApplyPresetRpc = decl('apply_preset', ['preset']);
 var callClearHostMibRpc = decl('clear_host_mib', ['mac']);
@@ -651,9 +648,6 @@ return baseclass.extend({
 	callQuickConsoleBoost: callQuickConsoleBoostRpc,
 	callApplyQueuePreset: callApplyQueuePresetRpc,
 	callResetCounters: callResetCountersRpc,
-	callOafGet: callOafGetRpc,
-	callOafSave: callOafSaveRpc,
-	callOafReset: callOafResetRpc,
 	callApply: callApplyRpc,
 	callApplyPreset: callApplyPresetRpc,
 	callClearHostMib: callClearHostMibRpc,

@@ -14,7 +14,6 @@
 					"syslog_status",
 					"nas_status",
 					"audit_events",
-					"oaf_get",
 					"app_catalog",
 					"app_catalog_full"
 				],
@@ -33,8 +32,6 @@
 					"quick_host_limit",
 					"quick_console_boost",
 					"reset_counters",
-					"oaf_save",
-					"oaf_reset",
 					"clear_host_mib",
 					"clear_dos_flood",
 					"app_catalog_save_app",
