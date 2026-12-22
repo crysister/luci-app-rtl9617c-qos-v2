@@ -2063,7 +2063,7 @@ return view.extend({
 				]),
 				[
 					E('p', { class: 'rq-note', style: 'margin:0 0 10px' }, [
-						_('Counts 100% of hardware-offloaded upload & download bytes directly inside the RTL9617C L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices.')
+						_('Counts 100% of hardware-offloaded upload & download bytes directly inside the %s L3TE ASIC across 31 bidirectional category/app buckets (slots 1..31), completely orthogonal to per-device HostPol speed limits. Click any row to inspect matching domains and devices.').format((state.status && state.status.soc) || qos.getSocName())
 					]),
 					E('div', { class: 'rq-table-wrap' }, [
 						E('table', { class: 'rq-table' }, [
@@ -3034,16 +3034,21 @@ return view.extend({
 
 		return qos.setupLivePage(
 			_('Hardware Behavior Audit'),
-			_('Zero-CPU RTL9617C ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging.'),
+			function(soc) {
+				return _('Zero-CPU %s ASIC per-category/app traffic auditing (L3TE POL2 64-slot MIBs) paired with first-packet TLS SNI, QUIC v1/v2 HTTP/3, HTTP Host, and optional DNS behavior logging.').format(soc);
+			},
 			liveMount,
 			onStatusUpdate,
 			null,
 			{
 				interval: 4,
 				skipInitialFetch: true,
+				initialSoc: initStatus.soc,
 				fetcher: callAuditStatus,
 				hideApply: true,
-				eyebrow: _('RTL9617C ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI'),
+				eyebrowFn: function(soc) {
+					return _('%s ASIC Hardware Audit · L3TE POL2 64-Slot MIBs + QUIC/TLS First-Packet DPI').format(soc);
+				},
 				extraControls: [
 					function(refreshFn) {
 						lastRefresh = refreshFn;

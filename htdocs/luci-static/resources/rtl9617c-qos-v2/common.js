@@ -65,7 +65,38 @@ var callHostHintsRpc = rpc.declare({
 });
 
 var CATALOG_CACHE_KEY = 'rq_v2_app_catalog_v1';
+var SOC_CACHE_KEY = 'rq_v2_soc_name_v1';
 var _catalogMemCache = null;
+var _socNameCache = null;
+
+function getSocName() {
+	if (_socNameCache)
+		return _socNameCache;
+	try {
+		if (typeof window !== 'undefined' && window.sessionStorage) {
+			var v = window.sessionStorage.getItem(SOC_CACHE_KEY);
+			if (v) {
+				_socNameCache = v;
+				return v;
+			}
+		}
+	} catch (e) {}
+	return 'RTL9617C';
+}
+
+function setSocName(name) {
+	if (!name || typeof name !== 'string')
+		return getSocName();
+	var clean = name.trim();
+	if (!clean || clean === '<Unknown>')
+		return getSocName();
+	_socNameCache = clean;
+	try {
+		if (typeof window !== 'undefined' && window.sessionStorage)
+			window.sessionStorage.setItem(SOC_CACHE_KEY, clean);
+	} catch (e) {}
+	return clean;
+}
 
 function invalidateAppCatalogCache() {
 	_catalogMemCache = null;
@@ -555,6 +586,33 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 	var inFlight = false;
 	var prevState = null;
 
+	if (opts.initialSoc)
+		setSocName(opts.initialSoc);
+
+	function buildEyebrow(soc) {
+		if (typeof opts.eyebrowFn === 'function')
+			return opts.eyebrowFn(soc);
+		if (opts.eyebrow)
+			return opts.eyebrow;
+		return _('%s Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload').format(soc);
+	}
+
+	function buildSubtitle(soc) {
+		return typeof subtitle === 'function' ? subtitle(soc) : subtitle;
+	}
+
+	var eyebrowEl = E('p', { class: 'rq-eyebrow' }, [buildEyebrow(getSocName())]);
+	var subtitleEl = E('p', { class: 'rq-note' }, [buildSubtitle(getSocName())]);
+
+	function syncSocHeader(soc) {
+		if (!soc)
+			return;
+		var cur = setSocName(soc);
+		eyebrowEl.textContent = buildEyebrow(cur);
+		if (typeof subtitle === 'function')
+			subtitleEl.textContent = buildSubtitle(cur);
+	}
+
 	function refresh(force) {
 		if (inFlight)
 			return Promise.resolve();
@@ -563,6 +621,8 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 		inFlight = true;
 		return fetcher().then(function(next) {
 			inFlight = false;
+			if (next && next.soc)
+				syncSocHeader(next.soc);
 			var t = new Date();
 			updatedEl.textContent = _('Updated at %s').format(t.toTimeString().slice(0, 8));
 			onData(next, prevState);
@@ -630,9 +690,9 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 	return E('div', { class: 'rtlqos' }, [
 		E('div', { class: 'rq-header' }, [
 			E('div', {}, [
-				E('p', { class: 'rq-eyebrow' }, [opts.eyebrow || _('RTL9617C Smart Hardware SQM v2 · First-Packet DPI + Full ASIC Offload')]),
+				eyebrowEl,
 				E('h2', {}, [title]),
-				E('p', { class: 'rq-note' }, [subtitle])
+				subtitleEl
 			]),
 			E('div', { class: 'rq-controls' }, [updatedEl, toggleBtn].concat(extraBtns).concat([applyBtn && L.hasViewPermission() ? applyBtn : null]))
 		]),
@@ -661,6 +721,8 @@ return baseclass.extend({
 	callAppCatalog: callAppCatalogRpc,
 	fetchAppCatalog: fetchAppCatalog,
 	invalidateAppCatalogCache: invalidateAppCatalogCache,
+	getSocName: getSocName,
+	setSocName: setSocName,
 	callAppCatalogFull: callAppCatalogFullRpc,
 	callAppCatalogSaveApp: callAppCatalogSaveAppCached,
 	callAppCatalogDeleteApp: callAppCatalogDeleteAppCached,

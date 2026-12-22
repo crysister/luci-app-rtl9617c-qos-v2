@@ -234,7 +234,7 @@ function openCatalogManager(initialTab, onDirtyClose) {
 			return;
 		var doc = {
 			version: state.catalog.version || 'custom-v2',
-			source: state.catalog.source || 'RTL9617C Curated App Signature Catalog',
+			source: state.catalog.source || (qos.getSocName() + ' Curated App Signature Catalog'),
 			categories: state.catalog.categories || [],
 			apps: state.catalog.apps || []
 		};

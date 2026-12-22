@@ -266,7 +266,7 @@ return view.extend({
 							])
 						]),
 						E('div', { class: 'rq-applim-hint', style: 'margin-top:8px' }, [
-							_('Enforced directly in the RTL9617C L3TE Host Policing ASIC at 0% CPU. Setting 0/0 monitors live speed and cumulative bytes without consuming a hardware limiter.')
+							_('Enforced directly in the %s L3TE Host Policing ASIC at 0% CPU. Setting 0/0 monitors live speed and cumulative bytes without consuming a hardware limiter.').format((state.data && state.data.soc) || q.getSocName())
 						])
 					]);
 
@@ -726,7 +726,7 @@ return view.extend({
 			dom.content(liveMount, [
 				qosPausedBanner,
 				q.guideCard(_('How to Use (Per-Device Rate Limiting, Silent Blacklist & Schedules)'), [
-					_('1. Hardware Rate Limit / Monitor: Click "+ Add Device Rate Limit" to cap a LAN MAC\'s upload/download speed in the RTL9617C ASIC at 0% CPU (set 0/0 for unlimited traffic monitoring only).'),
+					_('1. Hardware Rate Limit / Monitor: Click "+ Add Device Rate Limit" to cap a LAN MAC\'s upload/download speed in the %s ASIC at 0% CPU (set 0/0 for unlimited traffic monitoring only).').format((state.data && state.data.soc) || q.getSocName()),
 					_('2. Silent Packet Blackhole: Click "+ Block Device (Silent Drop)" to keep the device connected to Wi-Fi/LAN (ARP/DHCP/ND intact, zero TCP RST or ICMP Reject) while silently dropping 100% of its bidirectional traffic (including OpenClash proxy and active offloaded flows).'),
 					_('3. Scheduled Windows: Both rate limits and silent-block rules support weekly schedules (including overnight ranges like 22:00–07:00). Outside the scheduled window, access/speed is restored automatically.')
 				]),
@@ -761,6 +761,7 @@ return view.extend({
 			{
 				interval: 4,
 				skipInitialFetch: true,
+				initialSoc: initData.soc,
 				fetcher: function() { return callHostStatus(); },
 				extraControls: [
 					function(refresh) {

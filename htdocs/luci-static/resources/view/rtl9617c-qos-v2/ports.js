@@ -127,11 +127,11 @@ return view.extend({
 				[
 					!hwShaperCap ? E('div', { class: 'rq-note', style: 'margin-bottom:10px;padding:8px 10px;border-radius:6px;border:1px solid rgba(245,54,92,.45);background:rgba(245,54,92,.10)' }, [
 						E('strong', {}, [_('Legacy kernel detected:')]), ' ',
-						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the RTL9617C kernel driver.')
+						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/shaper. Single-qdisc 8-VoQ ETS/SP continues working normally in hardware; hardware port shaper + 8-VoQ cascade offload requires updating the %s kernel driver.').format((data && data.soc) || qos.getSocName())
 					]) : null,
 					!hwPortPolCap ? E('div', { class: 'rq-note', style: 'margin-bottom:10px;padding:8px 10px;border-radius:6px;border:1px solid rgba(245,54,92,.45);background:rgba(245,54,92,.10)' }, [
 						E('strong', {}, [_('Legacy kernel detected (Ingress Policer):')]), ' ',
-						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/port_policer. When FE hardware offload is enabled, NI RX bypasses L2TE directly into L3FE, so LAN port ingress policing requires updating the RTL9617C kernel driver with L3TE POL3/Port policer support.')
+						_('Current kernel does not expose /sys/kernel/debug/rtl9617c_te/port_policer. When FE hardware offload is enabled, NI RX bypasses L2TE directly into L3FE, so LAN port ingress policing requires updating the %s kernel driver with L3TE POL3/Port policer support.').format((data && data.soc) || qos.getSocName())
 					]) : null,
 					E('ul', { class: 'rq-note', style: 'margin:0;padding-left:18px;line-height:1.8' }, [
 						E('li', {}, [

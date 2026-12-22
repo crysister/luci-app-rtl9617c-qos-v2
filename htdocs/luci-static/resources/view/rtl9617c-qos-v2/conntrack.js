@@ -76,7 +76,7 @@ return view.extend({
 			ui.showModal(_('Quick Per-Device Hardware Rate Limit (ASIC MAC Bucket)'), [
 				E('div', { class: 'rq-cat-modal' }, [
 					E('p', { class: 'rq-note', style: 'margin:0' }, [
-						_('Programs one of the 32 hardware Host Policing MAC buckets directly into RTL9617C L3TE (0% CPU, persists across reboot). Set 0 for unlimited (stats only).')
+						_('Programs one of the 32 hardware Host Policing MAC buckets directly into %s L3TE (0% CPU, persists across reboot). Set 0 for unlimited (stats only).').format(qos.getSocName())
 					]),
 					E('div', { class: 'rq-cat-form-grid' }, [
 						E('div', { class: 'rq-cat-field' }, [E('label', {}, [_('Device MAC')]), inpMac]),

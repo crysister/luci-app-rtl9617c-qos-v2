@@ -189,13 +189,15 @@ return view.extend({
 		return m.render().then(function(formNode) {
 			return q.setupLivePage(
 				_('Hardware Traffic Mirroring'),
-				_('Configure RTL9617C ASIC-level hardware flow traffic mirroring to copy offloaded traffic to a physical LAN port for Wireshark packet capture.'),
+				function(soc) {
+					return _('Configure %s ASIC-level hardware flow traffic mirroring to copy offloaded traffic to a physical LAN port for Wireshark packet capture.').format(soc);
+				},
 				liveMount,
 				function(next) {
 					renderLiveMirror(liveMount, next);
 				},
 				formNode,
-				{ statusScope: 'mirror', skipInitialFetch: true }
+				{ statusScope: 'mirror', skipInitialFetch: true, initialSoc: status.soc }
 			);
 		});
 	}

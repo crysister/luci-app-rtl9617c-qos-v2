@@ -28,6 +28,27 @@ let _crypto_static_cache = { ts: 0, algos: [], clk_mhz: null, rtk_passed: 0, rtk
 let _nic_feat_cache = { ts: 0, dev: '', nic: null };
 let _proc_run_cache = {};
 let _fe_dbg_dir = null;
+let _soc_name_cache = null;
+
+function detect_soc_name() {
+	if (_soc_name_cache != null)
+		return _soc_name_cache;
+	let m = trim(readfile('/sys/devices/soc0/machine') || '');
+	if (m != '' && m != '<Unknown>') {
+		_soc_name_cache = m;
+		return m;
+	}
+	let compat = readfile('/proc/device-tree/compatible') || '';
+	for (let c in split(compat, '\0')) {
+		let mm = match(c, /^realtek,(rtl[0-9a-z-]+|ca[0-9a-z-]+)$/i);
+		if (mm != null) {
+			_soc_name_cache = uc(mm[1]);
+			return _soc_name_cache;
+		}
+	}
+	_soc_name_cache = 'RTL9617C';
+	return _soc_name_cache;
+}
 
 function invalidate_catalog_cache() {
 	_catalog_cache = null;
@@ -1259,6 +1280,7 @@ const methods = {
 			let sc = trim('' + (req.args.scope ?? ''));
 			let full = (sc == '' || sc == 'full');
 			let out = {
+				soc: detect_soc_name(),
 				uptime_ms: uptime_ms(),
 				queried_at: time()
 			};
@@ -1325,6 +1347,7 @@ const methods = {
 			let flows = qos.parse_conntrack_lines(ct_raw, dpi_flows.by_key, ip_to_mac, lim);
 			return {
 				ok: true,
+				soc: detect_soc_name(),
 				uptime_ms: uptime_ms(),
 				queried_at: time(),
 				dpi_available: access(qos.dpi_proc_file('status'), 'r'),
@@ -2375,6 +2398,7 @@ const methods = {
 
 			return {
 				ok: true,
+				soc: detect_soc_name(),
 				config: cfg,
 				dpi,
 				audit_mib: compact_mib,
@@ -2856,6 +2880,7 @@ const methods = {
 
 			return {
 				ok: true,
+				soc: detect_soc_name(),
 				qos_enabled,
 				audit_enabled,
 				router_time: rtime,
@@ -3212,6 +3237,7 @@ const methods = {
 
 			return {
 				ok: true,
+				soc: detect_soc_name(),
 				qos_enabled,
 				router_time: router_time_info(now_tm),
 				hostpol,

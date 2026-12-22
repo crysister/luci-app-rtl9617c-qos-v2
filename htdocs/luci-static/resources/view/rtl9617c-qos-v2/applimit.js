@@ -750,7 +750,7 @@ return view.extend({
 							])
 						]),
 						E('div', { class: 'rq-applim-hint', style: 'margin-top:8px' }, [
-							_('Enforced directly by the RTL9617C L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions.')
+							_('Enforced directly by the %s L3TE POL2 hardware token bucket at 0% steady-state CPU. Active connections are seamlessly re-bound without dropping TCP/QUIC sessions.').format((state.data && state.data.soc) || qos.getSocName())
 						])
 					]);
 
@@ -1151,7 +1151,9 @@ return view.extend({
 
 		var pageEl = qos.setupLivePage(
 			_('App & Domain Rate Limiting & Blacklist'),
-			_('Rate-limit any domain or app combo in the RTL9617C L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI.'),
+			function(soc) {
+				return _('Rate-limit any domain or app combo in the %s L3TE POL2 ASIC at 0% CPU, or blacklist/block unwanted apps, domains, categories, and BT/P2P directly in kernel first-packet DPI.').format(soc);
+			},
 			liveMount,
 			function(next) {
 				if (next && next.ok) {
@@ -1165,6 +1167,7 @@ return view.extend({
 			{
 				interval: 4,
 				skipInitialFetch: true,
+				initialSoc: initData.soc,
 				fetcher: function() { return callApplimitStatus(); },
 				extraControls: [
 					function(refresh) {

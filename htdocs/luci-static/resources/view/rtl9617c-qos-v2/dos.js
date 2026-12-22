@@ -77,9 +77,10 @@ function renderLiveDos(container, data) {
 	var maskArmed = (l3Mask !== '0x0000000000000000' || l2Mask !== '0x0000000000000000');
 	var hwActive = activeCount > 0 && maskArmed;
 
+	var soc = (data && data.soc) || q.getSocName();
 	dom.content(container, [
 		q.guideCard(_('How to Use (Hardware-Level Automatic DoS Protection)'), [
-			_('1. During port scans, SYN/ICMP floods, or malformed packet attacks, software firewalls on traditional routers can max out the CPU and drop connectivity. With this master switch enabled, the RTL9617C ASIC inspects and drops all 16 attack types at the physical port front-end with 0% CPU usage.'),
+			_('1. During port scans, SYN/ICMP floods, or malformed packet attacks, software firewalls on traditional routers can max out the CPU and drop connectivity. With this master switch enabled, the %s ASIC inspects and drops all 16 attack types at the physical port front-end with 0% CPU usage.').format(soc),
 			_('2. Recommended setup: check "Enable Hardware Automatic DoS Blocking" below and click "Save & Apply". Safe default flood thresholds (ICMP 1000 / SYN 2000 / FIN 2000) and zero-CPU hardware drop on physical ports (excluding CPU ports) are configured automatically.'),
 			_('3. If false positives occur during speed tests, LAN scanning, or NAT traversal, exempt individual checks under "Exempted (Disabled) Attack Types" or raise the flood rate thresholds.')
 		]),
@@ -274,7 +275,7 @@ return view.extend({
 
 		var o;
 		o = sg.option(form.Flag, 'dos_enabled', _('Enable Hardware Automatic DoS Blocking'),
-			_('When enabled, the RTL9617C forwarding ASIC automatically blocks the 16 attack and malformed packet types listed above (ICMP/SYN/FIN floods, Ping of Death, UDP bomb, stealth port scans, etc.) directly in hardware with zero CPU overhead.'));
+			_('When enabled, the forwarding ASIC automatically blocks the 16 attack and malformed packet types listed above (ICMP/SYN/FIN floods, Ping of Death, UDP bomb, stealth port scans, etc.) directly in hardware with zero CPU overhead.'));
 		o.rmempty = false;
 		o.default = '0';
 
@@ -378,7 +379,9 @@ return view.extend({
 			var combinedForm = E('div', {}, [ formNode, hwTools ]);
 			return q.setupLivePage(
 				_('Hardware DoS, ACL TCAM & L2 Security'),
-				_('Manage RTL9617C 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM.'),
+				function(soc) {
+					return _('Manage %s 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM.').format(soc);
+				},
 				liveMount,
 				function(next) {
 					var ports = (next && (next.ni_ports || next.ports)) || [];

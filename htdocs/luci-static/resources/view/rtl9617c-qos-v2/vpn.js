@@ -153,9 +153,10 @@ function renderLiveVpn(container, data) {
 		});
 	};
 
+	var soc = (data && data.soc) || q.getSocName();
 	dom.content(container, [
-		q.guideCard(_('What Is This? (RTL9617C VPN Hardware Offload & Crypto Engine)'), [
-			_('1. With "L2TPv2 / PPTP Hardware Offload" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the RTL9617C L3PE dual-header ASIC, sharply reducing CPU usage.'),
+		q.guideCard(_('What Is This? (%s VPN Hardware Offload & Crypto Engine)').format(soc), [
+			_('1. With "L2TPv2 / PPTP Hardware Offload" enabled, plaintext PPP-encapsulated L2TPv2 (UDP 1701) and PPTP (GREv1) data planes are encapsulated/decapsulated directly by the %s L3PE dual-header ASIC, sharply reducing CPU usage.').format(soc),
 			_('2. If a tunnel negotiates MPPE encryption, CCP compression, VJ compression, or IPsec encapsulation, the kernel safely falls back to software processing without affecting connectivity.'),
 			_('3. The on-chip crypto engine 90500000.crypto supports zero-copy scatter-gather DMA, NIST-KAT-guarded runtime clock scaling (div_crypto_clk 50–400 MHz), and exclusive PE0/PE1 handover (ATU[7]) for zero-CPU PE IPsec ESP offload.'),
 			_('4. When PE0/PE1 owns the crypto engine for hardware IPsec ESP, ARM Linux crypto requests transparently fall back to ARMv8 AES-CE instructions with zero interruption.')
@@ -352,7 +353,7 @@ return view.extend({
 		sg.addremove = false;
 
 		var o = sg.option(form.Flag, 'vpn_offload', _('Enable L2TPv2 / PPTP ASIC Tunnel Hardware Offload'),
-			_('Maps to kernel module parameter /sys/module/rtl9617c_ni/parameters/vpn_offload. Offloads plaintext L2TPv2 (UDP/1701) and PPTP (GREv1) flows on the RTL9617C L3PE dual-header ASIC; encrypted/compressed tunnels automatically fall back to software.'));
+			_('Maps to kernel module parameter /sys/module/rtl9617c_ni/parameters/vpn_offload. Offloads plaintext L2TPv2 (UDP/1701) and PPTP (GREv1) flows on the L3PE dual-header ASIC; encrypted/compressed tunnels automatically fall back to software.'));
 		o.default = '1';
 		o.rmempty = false;
 
@@ -362,7 +363,9 @@ return view.extend({
 			var combinedLive = E('div', {}, [ liveMount, peMount ]);
 			return q.setupLivePage(
 				_('VPN Hardware Offload & Crypto Engine'),
-				_('Centrally manage RTL9617C L2TPv2 / PPTP ASIC tunnel offload, dialer stack diagnostics, and on-chip crypto engine status.'),
+				function(soc) {
+					return _('Centrally manage %s L2TPv2 / PPTP ASIC tunnel offload, dialer stack diagnostics, and on-chip crypto engine status.').format(soc);
+				},
 				combinedLive,
 				function(next) {
 					renderLiveVpn(liveMount, next);

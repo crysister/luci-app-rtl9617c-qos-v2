@@ -77,9 +77,10 @@ function renderLiveTe(container, data) {
 		]));
 	}
 
+	var soc = (data && data.soc) || q.getSocName();
 	dom.content(container, [
 		q.guideCard(_('How to Use (Hardware Policer Channels & Shared Groups)'), [
-			_('1. Manage the RTL9617C forwarding ASIC\'s per-flow policer channels (0–159) and multi-flow shared policer groups (0–63) for precise hardware rate limiting and burst control.'),
+			_('1. Manage the %s forwarding ASIC\'s per-flow policer channels (0–159) and multi-flow shared policer groups (0–63) for precise hardware rate limiting and burst control.').format(soc),
 			_('2. For per-device rate limiting, use Per-Device Rate Limiting (which has 96 dedicated reserved hardware channels); the 160 channels and 64 shared groups here are for fine-grained flow-level policing.'),
 			E('span', {}, [
 				_('3. Hardware DoS Protection and Hardware Traffic Mirroring are now separate pages:'), ' ',
@@ -349,7 +350,9 @@ return view.extend({
 		return m.render().then(function(formNode) {
 			return q.setupLivePage(
 				_('Hardware Policer Channels & Shared Groups'),
-				_('Monitor and pre-configure RTL9617C\'s 160 per-flow hardware policer channels and 64 multi-flow shared policer groups.'),
+				function(soc) {
+					return _('Monitor and pre-configure %s\'s 160 per-flow hardware policer channels and 64 multi-flow shared policer groups.').format(soc);
+				},
 				liveMount,
 				function(next) {
 					renderLiveTe(liveMount, next);

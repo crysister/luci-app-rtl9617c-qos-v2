@@ -104,9 +104,10 @@ function renderLiveOffload(container, data) {
 		}).join(' · ')
 		: _('No EEE-capable Gigabit ports (LAN2–LAN4) detected yet.');
 
+	var soc = (data && data.soc) || q.getSocName();
 	dom.content(container, [
 		q.guideCard(_('What Is This? (Hardware Acceleration & Silicon Offload)'), [
-			_('1. Centrally manage low-level RTL9617C NIC and forwarding ASIC offload features, kept separate from QoS shaping and queueing.'),
+			_('1. Centrally manage low-level %s NIC and forwarding ASIC offload features, kept separate from QoS shaping and queueing.').format(soc),
 			_('2. "Host TX Offload (DMA LSO)" accelerates heavy local router uploads (such as Samba, web server, proxy, or iperf3 server on the router) by offloading checksumming and TCP segmentation to DMA LSO hardware; the status card verifies live ethtool NIC flags.'),
 			_('3. "Zero-Copy RX (page_pool)" eliminates full-packet CPU memcpy on receive to lower CPU usage for non-offloaded flows (proxy/VPN/Wi-Fi bridging); "Multi-Core RX Steering" pins NI IRQs and distributes PON & LAN receive across CPU cores with RPS+RFS.'),
 			_('4. "VPN Hardware Offload (L2TP / PPTP)" uses the L3PE dual-header ASIC to offload plaintext L2TPv2 and PPTP; "IPTV Hardware Multicast Replication" and "GbE 802.3az EEE Power Saving" can be enabled on demand.')
@@ -273,7 +274,7 @@ return view.extend({
 
 		var o;
 		o = sg.taboption('offload', form.Flag, 'tx_csum', _('Enable Hardware TX Checksum Offload (TX CSUM)'),
-			_('Offloads outbound TCP/UDP checksum calculation to the RTL9617C DMA LSO engine, reducing CPU usage during high-speed router-originated transmissions.'));
+			_('Offloads outbound TCP/UDP checksum calculation to the DMA LSO engine, reducing CPU usage during high-speed router-originated transmissions.'));
 		o.default = '0';
 		o.rmempty = false;
 
