@@ -13,7 +13,7 @@ include $(INCLUDE_DIR)/package.mk
 define KernelPackage/rtl9617c-dpi
   SUBMENU:=Network Support
   TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) first-packet L7 DPI & flow telemetry engine
-  DEPENDS:=@TARGET_rtl9617c +kmod-nf-conntrack +kmod-nf-flow
+  DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c) +kmod-nf-conntrack +kmod-nf-flow
   FILES:=$(PKG_BUILD_DIR)/kmod/rtl9617c-dpi.ko
   AUTOLOAD:=$(call AutoLoad,65,rtl9617c-dpi)
 endef
@@ -33,7 +33,7 @@ define Package/luci-app-rtl9617c-qos-v2
   TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) Smart Hardware SQM v2 & Live Cockpit UI
   PKGARCH:=all
   CONFLICTS:=luci-app-rtl9617c-qos
-  DEPENDS:=@TARGET_rtl9617c +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:ucode-mod-socket
+  DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c) +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:kmod-rtl9617c-dpi +luci-base +tc +kmod-sched-core +kmod-sched-flower +kmod-sched-act-police +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +PACKAGE_luci-app-rtl9617c-qos-v2_WITH_DPI:ucode-mod-socket
   URL:=https://github.com/crysister/luci-app-rtl9617c-qos-v2
 endef
 
