@@ -122,7 +122,11 @@ return view.extend({
 			data: initData,
 			prevData: null,
 			rates: {},
-			togglingGlobal: false
+			togglingGlobal: false,
+			/* MACs whose rule was just deleted: keep them at the tail of the
+			 * "not yet added" rows so the row the user was looking at does not
+			 * jump back into alphabetical order. */
+			recentlyRemoved: []
 		};
 		var canWrite = L.hasViewPermission();
 		var liveMount = E('div');
@@ -383,6 +387,18 @@ return view.extend({
 			var fe = d.fe_summary || {};
 			var rules = d.rules || [];
 			var qosEnabled = (d.qos_enabled !== false);
+
+			/* Keep the live table's horizontal scroll across refreshes.
+			 *
+			 * dom.content() below replaces the whole subtree, so a freshly created
+			 * .rq-table-wrap starts at scrollLeft 0.  On a wide table that reset
+			 * the horizontal scroll position to the left every refresh; remember it
+			 * and put it back on the new nodes.
+			 */
+			var prevScroll = [];
+			var prevWraps = liveMount.querySelectorAll('.rq-table-wrap');
+			for (var i = 0; i < prevWraps.length; i++)
+				prevScroll.push(prevWraps[i].scrollLeft);
 
 			var activeLimitCnt = 0;
 			var activeBlockCnt = 0;
@@ -658,6 +674,12 @@ return view.extend({
 												? _('Removed silent-block rule for %s and restored access.').format(mac)
 												: _('Removed rate limit for %s from ASIC.').format(mac)
 										]), 'info');
+										/* Put the host back at the tail of the "not yet added"
+										 * rows rather than letting it re-sort into the
+										 * middle of the alphabetical list. */
+										state.recentlyRemoved = state.recentlyRemoved
+											.filter(function(m) { return m !== mac; });
+										state.recentlyRemoved.push(mac);
 										if (triggerRefresh) triggerRefresh();
 									}).catch(function(err) {
 										ui.addNotification(null, E('p', {}, [err.message || String(err)]), 'error');
@@ -667,6 +689,79 @@ return view.extend({
 						])
 					]) : null
 				]);
+			});
+
+			/* Append the LAN hosts that have no rule yet to the same table.
+			 * Rows are derived on every render from the hint list minus the MACs
+			 * already in `rules`, so deleting a rule puts the host straight back
+			 * in; the columns it has no data for show "-" / "0 B/s" placeholders so
+			 * the layout matches the rows above.
+			 */
+			var usedMacs = {};
+			rules.forEach(function(r) {
+				if (r.mac) usedMacs[String(r.mac).toLowerCase()] = true;
+			});
+			var unaddedMacs = hintMacs.filter(function(m) {
+				return !usedMacs[String(m).toLowerCase()];
+			});
+			/* A just-deleted host goes to the tail (oldest removal first) instead
+			 * of re-sorting into the middle of the alphabetical list. */
+			var tail = [];
+			state.recentlyRemoved = state.recentlyRemoved.filter(function(m) {
+				var known = hints[m] != null && !usedMacs[m];
+				if (known) tail.push(m);
+				return known;
+			});
+			unaddedMacs = unaddedMacs.filter(function(m) {
+				return state.recentlyRemoved.indexOf(m) < 0;
+			}).concat(tail);
+
+			unaddedMacs.forEach(function(mac) {
+				var h = hints[mac] || {};
+				var label = h.name || _('Unnamed Device');
+				var ipText = (h.ips && h.ips.length) ? h.ips[0] : '';
+				var dash = E('span', { class: 'rq-note', style: 'margin:0' }, ['-']);
+
+				rows.push(E('tr', {}, [
+					E('td', { style: 'text-align:center' }, [dash]),
+					E('td', { class: 'rq-wrap' }, [
+						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
+							E('strong', {}, [label]),
+							q.badge(_('No rule'), '')
+						]),
+						E('div', { class: 'rq-note rq-mono', style: 'margin:3px 0 0' }, [
+							mac + (ipText ? (' · ' + ipText) : '')
+						])
+					]),
+					E('td', {}, [E('span', { class: 'rq-note', style: 'margin:0' }, ['- / -'])]),
+					E('td', { class: 'rq-mono' }, [E('span', { class: 'rq-note', style: 'margin:0' }, ['-'])]),
+					E('td', { class: 'rq-mono' }, [dash]),
+					E('td', { class: 'rq-mono' }, [
+						E('div', {}, [
+							E('div', { style: 'color:var(--rq-muted)' }, ['↑ 0 B/s']),
+							E('div', { style: 'color:var(--rq-muted)' }, ['↓ 0 B/s'])
+						])
+					]),
+					E('td', { class: 'rq-mono' }, ['↑ 0 B / ↓ 0 B']),
+					canWrite ? E('td', {}, [
+						E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+								click: function() {
+									openHostModal({ mac: mac, name: h.name || '', action: 'limit', ingress_kbps: 0, egress_kbps: 0 }, false);
+								}
+							}, ['+ ' + _('Add')]),
+							E('button', {
+								type: 'button',
+								class: 'btn cbi-button cbi-button-remove rq-btn-sm',
+								click: function() {
+									openHostModal({ mac: mac, name: h.name || '', action: 'block' }, false);
+								}
+							}, ['🚫 ' + _('Block')])
+						])
+					]) : null
+				]));
 			});
 
 			if (!rows.length) {
@@ -734,6 +829,11 @@ return view.extend({
 				presetCard,
 				tableCard
 			]);
+
+			var newWraps = liveMount.querySelectorAll('.rq-table-wrap');
+			for (var j = 0; j < newWraps.length && j < prevScroll.length; j++)
+				if (prevScroll[j] > 0)
+					newWraps[j].scrollLeft = prevScroll[j];
 		}
 
 		renderLive();
