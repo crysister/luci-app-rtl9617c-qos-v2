@@ -4047,3 +4047,12 @@ msgstr ""
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr ""
+
+msgid "No rule"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Block"
+msgstr ""
