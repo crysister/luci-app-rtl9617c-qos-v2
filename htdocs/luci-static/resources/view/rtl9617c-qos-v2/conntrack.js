@@ -6,10 +6,16 @@
 
 return view.extend({
 	load: function() {
-		return qos.callHostHints().catch(function() { return {}; });
+		return Promise.all([
+			qos.callHostHints().catch(function() { return {}; }),
+			qos.callConntrack(120).catch(function() { return null; }),
+			qos.ensureCss()
+		]);
 	},
 
-	render: function(rawHints) {
+	render: function(loaded) {
+		var rawHints = loaded && loaded[0];
+		var initData = loaded && loaded[1];
 		var hints = qos.normalizeHints(rawHints);
 		var liveMount = E('div');
 		var initQuery = '';
@@ -318,6 +324,9 @@ return view.extend({
 			])
 		]);
 
+		if (initData)
+			renderTable(initData);
+
 		return qos.setupLivePage(
 			_('Live Connection & L7 DPI Inspector'),
 			_('Real-time conntrack + TLS SNI / HTTP Host / OpenAppFilter inspection with one-click queue pinning, console UDP game boost, and ASIC MAC rate limiting.'),
@@ -326,6 +335,8 @@ return view.extend({
 			null,
 			{
 				interval: 2,
+				skipInitialFetch: !!initData,
+				initialData: initData,
 				fetcher: function() { return qos.callConntrack(120); },
 				extraControls: [
 					function(refreshFn) { lastRefresh = refreshFn; return null; }

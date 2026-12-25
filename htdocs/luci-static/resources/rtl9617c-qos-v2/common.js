@@ -231,15 +231,31 @@ function fetchAppCatalog() {
 	});
 }
 
+var _cssReadyPromise = null;
 function ensureCss() {
 	var id = 'rtl9617c-qos-v2-css';
-	if (document.getElementById(id))
-		return;
-	document.head.appendChild(E('link', {
+	var existing = document.getElementById(id);
+	if (existing)
+		return _cssReadyPromise || Promise.resolve();
+	var link = E('link', {
 		id: id,
 		rel: 'stylesheet',
 		href: L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218d'
-	}));
+	});
+	_cssReadyPromise = new Promise(function(resolve) {
+		var done = false;
+		function finish() {
+			if (done) return;
+			done = true;
+			resolve();
+		}
+		link.addEventListener('load', finish);
+		link.addEventListener('error', finish);
+		if (typeof window !== 'undefined' && window.setTimeout)
+			window.setTimeout(finish, 1200);
+	});
+	document.head.appendChild(link);
+	return _cssReadyPromise;
 }
 
 function badge(text, tone) {
@@ -584,10 +600,11 @@ function setupLivePage(title, subtitle, liveMount, onData, formNode, opts) {
 	var updatedEl = E('span', { class: 'rq-updated' }, [_('Loading…')]);
 	var paused = false;
 	var inFlight = false;
-	var prevState = null;
+	var prevState = opts.initialData || null;
 
-	if (opts.initialSoc)
-		setSocName(opts.initialSoc);
+	var initSoc = opts.initialSoc || (opts.initialData && opts.initialData.soc);
+	if (initSoc)
+		setSocName(initSoc);
 
 	function buildEyebrow(soc) {
 		if (typeof opts.eyebrowFn === 'function')

@@ -6,10 +6,20 @@
 'require rtl9617c-qos-v2.pe_hook as peHook';
 
 return view.extend({
-	render: function() {
+	load: function() {
+		return Promise.all([
+			qos.callStatusScoped('cockpit').catch(function() { return null; }),
+			peHook.callStatus(),
+			qos.ensureCss()
+		]);
+	},
+
+	render: function(loaded) {
+		var initStatus = loaded && loaded[0];
+		var initPe = loaded && loaded[1];
 		var liveMount = E('div');
 		var peMount = E('div');
-		var peMounted = false;
+		var refreshPe = peHook.mount(peMount, ['fq_codel'], _('PE Coprocessor 64-Flow FQ-CoDel (PON Uplink Anti-Bufferbloat)'), true, initPe);
 		var strictSel = null;
 
 		function applyQueuePreset(presetId, refreshFn) {
@@ -271,21 +281,24 @@ return view.extend({
 				peMount,
 				scenarioCard
 			]);
-
-			if (!peMounted) {
-				peMounted = true;
-				peHook.mount(peMount, ['fq_codel'], _('PE Coprocessor 64-Flow FQ-CoDel (PON Uplink Anti-Bufferbloat)'), true);
-			}
 		}
+
+		if (initStatus)
+			renderLive(initStatus);
 
 		return qos.setupLivePage(
 			_('Live Smart Hardware SQM Cockpit'),
 			_('Real-time 8-VoQ ASIC telemetry, First-Packet L7 DPI (TLS SNI / OAF / Anti-BT), Elephant & PPS Guard protection, and RTT Autorate status with zero steady-state CPU overhead.'),
 			liveMount,
-			function(data) { renderLive(data); },
+			function(data) {
+				renderLive(data);
+				refreshPe();
+			},
 			null,
 			{
 				statusScope: 'cockpit',
+				skipInitialFetch: !!initStatus,
+				initialData: initStatus,
 				extraControls: [
 					function(refreshFn) {
 						lastRefresh = refreshFn;

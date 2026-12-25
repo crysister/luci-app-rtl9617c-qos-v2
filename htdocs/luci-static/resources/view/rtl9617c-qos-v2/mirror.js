@@ -145,7 +145,8 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('rtl9617c_qos_v2'),
-			L.resolveDefault(q.callStatusScoped('mirror'), {})
+			L.resolveDefault(q.callStatusScoped('mirror'), {}),
+			q.ensureCss()
 		]);
 	},
 

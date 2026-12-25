@@ -2019,7 +2019,9 @@ return view.extend({
 			uci.load('rtl9617c_qos_v2'),
 			qos.callOafGet().catch(function() { return { ok: false, text: '' }; }),
 			loadCatalogSafe,
-			qos.callHostHints().catch(function() { return {}; })
+			qos.callHostHints().catch(function() { return {}; }),
+			qos.callStatusScoped('rules').catch(function() { return null; }),
+			qos.ensureCss()
 		]);
 	},
 
@@ -2027,6 +2029,7 @@ return view.extend({
 		var oafInit = loaded[1] || {};
 		var catalog = loaded[2] || { categories: [], apps: [] };
 		var hints = qos.normalizeHints(loaded[3]);
+		var initStatus = loaded[4] || null;
 
 		var catById = {};
 		var appById = {};
@@ -2482,7 +2485,7 @@ return view.extend({
 		o.default = '6';
 		o = sCls.option(form.Flag, 'exempt', _('Exempt Bulk')); o.default = '0';
 
-		renderTopLive(null);
+		renderTopLive(initStatus);
 
 		return m.render().then(function(formNode) {
 			dpiFormWrap = formNode.querySelector('#cbi-rtl9617c_qos_v2-dpi');
@@ -2494,7 +2497,12 @@ return view.extend({
 				liveMount,
 				function(next) { renderTopLive(next); },
 				formNode,
-				{ interval: 8, statusScope: 'rules' }
+				{
+					interval: 8,
+					statusScope: 'rules',
+					skipInitialFetch: !!initStatus,
+					initialData: initStatus
+				}
 			);
 		});
 	}

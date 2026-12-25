@@ -212,7 +212,8 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callAuditStatus().catch(function() { return null; }),
-			qos.callHostHints().catch(function() { return {}; })
+			qos.callHostHints().catch(function() { return {}; }),
+			qos.ensureCss()
 		]);
 	},
 

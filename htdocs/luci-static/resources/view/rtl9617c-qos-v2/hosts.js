@@ -109,7 +109,8 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callHostStatus().catch(function() { return null; }),
-			q.callHostHints().catch(function() { return {}; })
+			q.callHostHints().catch(function() { return {}; }),
+			q.ensureCss()
 		]);
 	},
 
@@ -771,10 +772,6 @@ return view.extend({
 				]
 			}
 		);
-		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
-		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218a';
-		if (cssLink && cssLink.getAttribute('href') !== wantHref)
-			cssLink.setAttribute('href', wantHref);
 		return pageEl;
 	}
 });

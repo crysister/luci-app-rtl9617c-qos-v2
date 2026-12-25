@@ -262,10 +262,15 @@ function renderLiveDos(container, data) {
 
 return view.extend({
 	load: function() {
-		return uci.load('rtl9617c_qos_v2');
+		return Promise.all([
+			uci.load('rtl9617c_qos_v2'),
+			q.callStatusScoped('dos').catch(function() { return null; }),
+			q.ensureCss()
+		]);
 	},
 
-	render: function() {
+	render: function(loaded) {
+		var initStatus = loaded && loaded[1];
 		var liveMount = E('div');
 		var m = new form.Map('rtl9617c_qos_v2', null, null);
 
@@ -376,6 +381,20 @@ return view.extend({
 				])
 			]);
 
+			function applyStatus(next) {
+				var ports = (next && (next.ni_ports || next.ports)) || [];
+				for (var i = 0; i < ports.length; i++) {
+					if (ports[i] && ports[i].device === 'lan1' && ports[i].hw_port != null) {
+						inpStorm.placeholder = 'l2 set ' + ports[i].hw_port + ' bc 500 pps';
+						break;
+					}
+				}
+				renderLiveDos(liveMount, next);
+			}
+
+			if (initStatus)
+				applyStatus(initStatus);
+
 			var combinedForm = E('div', {}, [ formNode, hwTools ]);
 			return q.setupLivePage(
 				_('Hardware DoS, ACL TCAM & L2 Security'),
@@ -383,18 +402,13 @@ return view.extend({
 					return _('Manage %s 16-type hardware DoS blocking, 256-entry L3 CLS TCAM ACL/PBR/CIDR rules, L2/L3 storm control, special-packet guard, and L2 CLE_IGR TCAM.').format(soc);
 				},
 				liveMount,
-				function(next) {
-					var ports = (next && (next.ni_ports || next.ports)) || [];
-					for (var i = 0; i < ports.length; i++) {
-						if (ports[i] && ports[i].device === 'lan1' && ports[i].hw_port != null) {
-							inpStorm.placeholder = 'l2 set ' + ports[i].hw_port + ' bc 500 pps';
-							break;
-						}
-					}
-					renderLiveDos(liveMount, next);
-				},
+				applyStatus,
 				combinedForm,
-				{ statusScope: 'dos' }
+				{
+					statusScope: 'dos',
+					skipInitialFetch: !!initStatus,
+					initialData: initStatus
+				}
 			);
 		});
 	}

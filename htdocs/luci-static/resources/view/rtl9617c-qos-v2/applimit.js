@@ -237,7 +237,8 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callApplimitStatus().catch(function() { return null; }),
-			qos.fetchAppCatalog().catch(function() { return { categories: [], apps: [] }; })
+			qos.fetchAppCatalog().catch(function() { return { categories: [], apps: [] }; }),
+			qos.ensureCss()
 		]);
 	},
 
@@ -1180,11 +1181,6 @@ return view.extend({
 				]
 			}
 		);
-		/* Ensure latest common.css cache-buster even if browser held an older common.js */
-		var cssLink = document.getElementById('rtl9617c-qos-v2-css');
-		var wantHref = L.resource('rtl9617c-qos-v2/common.css') + '?v=20261218a';
-		if (cssLink && cssLink.getAttribute('href') !== wantHref)
-			cssLink.setAttribute('href', wantHref);
 		return pageEl;
 	}
 });

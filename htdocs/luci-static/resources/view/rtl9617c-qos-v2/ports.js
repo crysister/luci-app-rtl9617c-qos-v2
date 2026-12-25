@@ -8,13 +8,20 @@
 
 return view.extend({
 	load: function() {
-		return uci.load('rtl9617c_qos_v2');
+		return Promise.all([
+			uci.load('rtl9617c_qos_v2'),
+			qos.callStatusScoped('ports').catch(function() { return null; }),
+			peHook.callStatus(),
+			qos.ensureCss()
+		]);
 	},
 
-	render: function() {
+	render: function(loaded) {
+		var initStatus = loaded && loaded[1];
+		var initPe = loaded && loaded[2];
 		var liveMount = E('div');
 		var peMount = E('div');
-		var peMounted = false;
+		var refreshPe = peHook.mount(peMount, ['fq_codel'], _('PE Coprocessor 64-Flow FQ-CoDel Uplink Shaper'), false, initPe);
 
 		function formatShaperRate(eg) {
 			if (eg && eg.rate_kbps > 0) {
@@ -151,10 +158,6 @@ return view.extend({
 			);
 
 			dom.content(liveMount, [arCard, portCard, shaperTipCard, peMount]);
-			if (!peMounted) {
-				peMounted = true;
-				peHook.mount(peMount, ['fq_codel'], _('PE Coprocessor 64-Flow FQ-CoDel Uplink Shaper'), false);
-			}
 		}
 
 		var m = new form.Map('rtl9617c_qos_v2');
@@ -273,14 +276,24 @@ return view.extend({
 		o = sPort.option(form.Value, 'ingress_cir_kbps', _('Ingress CIR (kbps)'));
 		o.datatype = 'range(1,32767999)'; o.depends('ingress_enable', '1'); o.rmempty = false;
 
+		if (initStatus)
+			renderLive(initStatus);
+
 		return m.render().then(function(formNode) {
 			return qos.setupLivePage(
 				_('Port 8-VoQ Shaping & RTT Autorate'),
 				_('Configure hardware 8-VoQ ETS/SP schedulers, coexisting hardware port shapers (Ethernet L2TE+L3TE DeepQ & PON PUC), ingress policers, and dynamic RTT autorate.'),
 				liveMount,
-				function(data) { renderLive(data); },
+				function(data) {
+					renderLive(data);
+					refreshPe();
+				},
 				formNode,
-				{ statusScope: 'ports' }
+				{
+					statusScope: 'ports',
+					skipInitialFetch: !!initStatus,
+					initialData: initStatus
+				}
 			);
 		});
 	}

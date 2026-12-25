@@ -258,10 +258,17 @@ function renderLiveOffload(container, data) {
 
 return view.extend({
 	load: function() {
-		return uci.load('rtl9617c_qos_v2');
+		return Promise.all([
+			uci.load('rtl9617c_qos_v2'),
+			q.callStatusScoped('offload').catch(function() { return null; }),
+			peHook.callStatus(),
+			q.ensureCss()
+		]);
 	},
 
-	render: function() {
+	render: function(loaded) {
+		var initStatus = loaded && loaded[1];
+		var initPe = loaded && loaded[2];
 		var liveMount = E('div');
 		var m = new form.Map('rtl9617c_qos_v2', null, null);
 
@@ -320,9 +327,12 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
+		if (initStatus)
+			renderLiveOffload(liveMount, initStatus);
+
 		return m.render().then(function(formNode) {
 			var peMount = E('div');
-			var refreshPe = peHook.mount(peMount, [ 'mcast' ], _('PE Coprocessor Summary & Multicast Offload'), true);
+			var refreshPe = peHook.mount(peMount, [ 'mcast' ], _('PE Coprocessor Summary & Multicast Offload'), true, initPe);
 			var combinedLive = E('div', {}, [ liveMount, peMount ]);
 			return q.setupLivePage(
 				_('Hardware Acceleration & Silicon Offload'),
@@ -333,7 +343,11 @@ return view.extend({
 					refreshPe();
 				},
 				formNode,
-				{ statusScope: 'offload' }
+				{
+					statusScope: 'offload',
+					skipInitialFetch: !!initStatus,
+					initialData: initStatus
+				}
 			);
 		});
 	}
