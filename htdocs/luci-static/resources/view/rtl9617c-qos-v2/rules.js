@@ -2191,7 +2191,7 @@ return view.extend({
 						dpiAvail
 							? (appSetSummary.length
 								? _('Dual-Engine Active (TLS SNI + DNS nftset + %d ports) · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
-								: _('Curated ZTE-compatible catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
+								: _('App signature catalog (%d apps · %d ports). Applying rules feeds both kernel TLS SNI DPI (DoH-proof) and dnsmasq nftset.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
 							: (appSetSummary.length
 								? _('Hardware-Only Mode: DNS nftset + %d port rules · %s').format(catIndex.portTotal || 0, appSetSummary.join(' · '))
 								: _('Hardware-Only Mode: applying rules feeds dnsmasq nftset and nftables port rules (%d apps · %d ports). Install kmod-rtl9617c-dpi to add first-packet TLS/QUIC SNI and OAF DPI.').format(catIndex.appCount || 302, catIndex.portTotal || 0))
