@@ -5,6 +5,7 @@
 #include <linux/unaligned.h>
 #include <linux/in.h>
 #include <linux/in6.h>
+#include <linux/version.h>
 #include <crypto/aes.h>
 #include <crypto/sha2.h>
 #include "rtl9617c-dpi.h"
@@ -378,7 +379,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
 	u8 init_sec[SHA256_DIGEST_SIZE];
 	u8 cli_sec[SHA256_DIGEST_SIZE];
 	u8 key[16], iv[12], hp[16], mask[16], ctr[16], ks[16];
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+	struct aes_enckey aes_ctx;
+#else
 	struct crypto_aes_ctx aes_ctx;
+#endif
 	u32 pn = 0;
 
 	if (!work || work_cap < 128 || len < 64)
@@ -431,7 +436,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
 	dpi_hkdf_expand_label(cli_sec, is_v2 ? "quicv2 hp" : "quic hp", hp, 16);
 
 	/* Header Protection removal: AES-128-ECB(hp, sample @ pn_off + 4) */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+	if (aes_prepareenckey(&aes_ctx, hp, 16) != 0)
+#else
 	if (aes_expandkey(&aes_ctx, hp, 16) != 0)
+#endif
 		return 0;
 	aes_encrypt(&aes_ctx, mask, pkt + pn_off + 4);
 
@@ -450,7 +459,11 @@ static size_t dpi_extract_quic_sni(const u8 *pkt, size_t len,
 	dec_len = min_t(size_t, ct_len - 16, work_cap);
 
 	/* AES-128-GCM payload decryption via AES-128-CTR starting at counter = 2 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+	if (aes_prepareenckey(&aes_ctx, key, 16) != 0)
+#else
 	if (aes_expandkey(&aes_ctx, key, 16) != 0)
+#endif
 		return 0;
 	memcpy(ctr, iv, 12);
 	ctr[8]  ^= (u8)((pn >> 24) & 0xffU);
