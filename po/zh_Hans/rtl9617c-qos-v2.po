@@ -4076,3 +4076,12 @@ msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/port_policer。开�
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr "硬件端口入口限速（L3TE POL3/Port + L2TE）：开启 FE 硬件加速时仍对 LAN 端口上行流量生效，同时支持 pon0 入口限速。"
+
+msgid "No rule"
+msgstr "未加入规则"
+
+msgid "Add"
+msgstr "加入"
+
+msgid "Block"
+msgstr "拉黑"
