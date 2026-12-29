@@ -46,7 +46,12 @@ start_service() {
 		rm -f "$RUN_DIR/nas.active" "$RUN_DIR/nas.json"
 		return 0
 	fi
-	if [ "$nas_en" != 1 ] && [ "$ram_cap" -le 4096 ]; then
+	# Without NAS archiving enabled there is nothing to upload, so the in-memory
+	# spool daemon does not need to poll the audit ring every 15s just to keep an
+	# unbounded buffer.  The old condition also required ram_max_entries <= 4096,
+	# which meant the default 32768 kept the daemon running even with
+	# nas.enabled=0.
+	if [ "$nas_en" != 1 ]; then
 		rm -f "$RUN_DIR/nas.active" "$RUN_DIR/nas.json"
 		return 0
 	fi
