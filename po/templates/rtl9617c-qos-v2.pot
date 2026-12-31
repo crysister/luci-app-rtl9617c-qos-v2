@@ -4047,3 +4047,212 @@ msgstr ""
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr ""
+
+# Connection Limits (kmod-rtl9617c-connlimit)
+
+msgid "%d / MAC"
+msgstr ""
+
+msgid "%d cap · %d whitelist"
+msgstr ""
+
+msgid "%s dropped"
+msgstr ""
+
+msgid "+ Add Device Cap"
+msgstr ""
+
+msgid "+ Add Whitelist"
+msgstr ""
+
+msgid "-- Pick an online LAN device --"
+msgstr ""
+
+msgid "ASIC Hardware Flow Table"
+msgstr ""
+
+msgid "Actions"
+msgstr ""
+
+msgid "Active / Cap"
+msgstr ""
+
+msgid "Active Unlisted LAN Clients (Top 16)"
+msgstr ""
+
+msgid "Active: %s"
+msgstr ""
+
+msgid "Add Connection Limit Rule"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "Allow external DNS queries even when a client reaches its cap."
+msgstr ""
+
+msgid "Apply to unlisted LAN devices"
+msgstr ""
+
+msgid "Client Connection Limits"
+msgstr ""
+
+msgid "Connection Limits"
+msgstr ""
+
+msgid "Connection limiter is disabled (0% CPU). Enable the switch above to cap per-MAC connections."
+msgstr ""
+
+msgid "Constant-time atomic counter; established flows forward in ASIC at 0% CPU."
+msgstr ""
+
+msgid "Delete rule for \"%s\" (%s)?"
+msgstr ""
+
+msgid "Device / MAC / IP"
+msgstr ""
+
+msgid "Edit Connection Limit Rule"
+msgstr ""
+
+msgid "Enable Connection Limits"
+msgstr ""
+
+msgid "Error"
+msgstr ""
+
+msgid "Excess Connections Dropped"
+msgstr ""
+
+msgid "Exempt DNS (port 53)"
+msgstr ""
+
+msgid "Global %d/MAC"
+msgstr ""
+
+msgid "Global Default Per-MAC Cap"
+msgstr ""
+
+msgid "Global Off"
+msgstr ""
+
+msgid "Global limit must be 0 or between 10 and 65535."
+msgstr ""
+
+msgid "Global policy saved."
+msgstr ""
+
+msgid "Guest / IoT Cap (150)"
+msgstr ""
+
+msgid "Kernel module kmod-rtl9617c-connlimit is not loaded (/proc/rtl9617c_connlimit/stats missing)."
+msgstr ""
+
+msgid "LAN Interface"
+msgstr ""
+
+msgid "Live O(1) kernel counters"
+msgstr ""
+
+msgid "Max Concurrent Connections (IPv4 + IPv6 combined per MAC)"
+msgstr ""
+
+msgid "Max Concurrent Connections per MAC (IPv4 + IPv6)"
+msgstr ""
+
+msgid "Max connections must be between 10 and 65535."
+msgstr ""
+
+msgid "Mode"
+msgstr ""
+
+msgid "N/A"
+msgstr ""
+
+msgid "No per-device overrides. All LAN clients follow the global per-MAC cap."
+msgstr ""
+
+msgid "Not Loaded"
+msgstr ""
+
+msgid "O(1) Atomic Ready"
+msgstr ""
+
+msgid "O(1) Kernel Engine"
+msgstr ""
+
+msgid "O(1) bidirectional atomic per-MAC connection limiter protecting the %s 65,536-entry hardware flow table at near-zero CPU."
+msgstr ""
+
+msgid "P2P / BT Cap (300)"
+msgstr ""
+
+msgid "PCDN / High-Load Cap (2000)"
+msgstr ""
+
+msgid "Per-Device Rules"
+msgstr ""
+
+msgid "Per-MAC Limit"
+msgstr ""
+
+msgid "Please enter a valid MAC address."
+msgstr ""
+
+msgid "Protocol Scope"
+msgstr ""
+
+msgid "Quick Action"
+msgstr ""
+
+msgid "Quick Per-Device Presets"
+msgstr ""
+
+msgid "Quick Select Online Device"
+msgstr ""
+
+msgid "Rule applied for %s."
+msgstr ""
+
+msgid "Save & Apply"
+msgstr ""
+
+msgid "Save Global Policy"
+msgstr ""
+
+msgid "Set Cap"
+msgstr ""
+
+msgid "Shared %s L3FE hash table (~32,768 bidirectional flows max). Cap PCDN devices to keep headroom."
+msgstr ""
+
+msgid "TCP + UDP"
+msgstr ""
+
+msgid "TCP + UDP (All)"
+msgstr ""
+
+msgid "TCP only"
+msgstr ""
+
+msgid "Tracked LAN flows: %s · Drops excess new connections before DPI & flow offload."
+msgstr ""
+
+msgid "UDP only"
+msgstr ""
+
+msgid "When off, only per-device override rules below are enforced."
+msgstr ""
+
+msgid "Whitelist"
+msgstr ""
+
+msgid "Whitelist (Unlimited)"
+msgstr ""
+
+msgid "Whitelist: Exempts this MAC from the global cap while still reporting its O(1) active connection count."
+msgstr ""
+
+msgid "e.g. PCDN Box / NAS"
+msgstr ""

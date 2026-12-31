@@ -2,7 +2,7 @@
 	"luci-app-rtl9617c-qos-v2": {
 		"description": "Manage RTL9617C Smart Hardware SQM v2, First-Packet L7 DPI, Live Conntrack, Autorate, and SoC Offload",
 		"read": {
-			"uci": [ "rtl9617c_qos_v2" ],
+			"uci": [ "rtl9617c_qos_v2", "rtl9617c_connlimit" ],
 			"ubus": {
 				"luci.rtl9617c-qos-v2": [
 					"status",
@@ -10,6 +10,7 @@
 					"rule_hits_detail",
 					"applimit_status",
 					"host_status",
+					"connlimit_status",
 					"audit_status",
 					"syslog_status",
 					"nas_status",
@@ -23,7 +24,7 @@
 			}
 		},
 		"write": {
-			"uci": [ "rtl9617c_qos_v2" ],
+			"uci": [ "rtl9617c_qos_v2", "rtl9617c_connlimit" ],
 			"ubus": {
 				"luci.rtl9617c-qos-v2": [
 					"apply",
@@ -50,6 +51,11 @@
 					"host_toggle",
 					"host_delete",
 					"host_clear_counters",
+					"connlimit_save_global",
+					"connlimit_rule_save",
+					"connlimit_rule_toggle",
+					"connlimit_rule_delete",
+					"connlimit_clear_counters",
 					"set_qos_enabled",
 					"audit_clear",
 					"syslog_save_config",

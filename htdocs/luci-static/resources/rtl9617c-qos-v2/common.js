@@ -55,6 +55,12 @@ var callHostSaveRpc = decl('host_save', ['id', 'enabled', 'name', 'mac', 'action
 var callHostToggleRpc = decl('host_toggle', ['id', 'enabled']);
 var callHostDeleteRpc = decl('host_delete', ['id']);
 var callHostClearCountersRpc = decl('host_clear_counters', ['mac']);
+var callConnlimitStatusRpc = decl('connlimit_status');
+var callConnlimitSaveGlobalRpc = decl('connlimit_save_global', ['enabled', 'global_enabled', 'global_limit', 'global_proto', 'exclude_dns', 'lan_ifname']);
+var callConnlimitRuleSaveRpc = decl('connlimit_rule_save', ['id', 'enabled', 'name', 'mac', 'mode', 'max_conn', 'proto']);
+var callConnlimitRuleToggleRpc = decl('connlimit_rule_toggle', ['id', 'enabled']);
+var callConnlimitRuleDeleteRpc = decl('connlimit_rule_delete', ['id']);
+var callConnlimitClearCountersRpc = decl('connlimit_clear_counters');
 var callSetQosEnabledRpc = decl('set_qos_enabled', ['enabled']);
 
 var callHostHintsRpc = rpc.declare({
@@ -762,6 +768,12 @@ return baseclass.extend({
 	callHostToggle: callHostToggleRpc,
 	callHostDelete: callHostDeleteRpc,
 	callHostClearCounters: callHostClearCountersRpc,
+	callConnlimitStatus: callConnlimitStatusRpc,
+	callConnlimitSaveGlobal: callConnlimitSaveGlobalRpc,
+	callConnlimitRuleSave: callConnlimitRuleSaveRpc,
+	callConnlimitRuleToggle: callConnlimitRuleToggleRpc,
+	callConnlimitRuleDelete: callConnlimitRuleDeleteRpc,
+	callConnlimitClearCounters: callConnlimitClearCountersRpc,
 	callSetQosEnabled: callSetQosEnabledRpc,
 	callHostHints: callHostHintsRpc,
 	ensureCss: ensureCss,

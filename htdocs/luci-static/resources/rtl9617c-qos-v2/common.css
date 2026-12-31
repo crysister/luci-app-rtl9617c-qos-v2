@@ -1313,3 +1313,74 @@ html[data-vt-look-theme] .rtlqos .rq-audit-tab.is-active {
 @media (max-width: 720px) {
 	.rtlqos .rq-gantt-row { grid-template-columns: 140px minmax(0, 1fr) 76px; gap: 6px; }
 }
+
+/* Per-MAC O(1) Connection Limits (Proposal B split layout + theme-proof switch) */
+.rtlqos .rq-cl-head-left {
+	display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+	flex: 1 1 0%; min-width: 0;
+}
+.rtlqos .rq-cl-head-left h3 {
+	flex: none; margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
+	font-size: var(--v-fs-md, 15px); font-weight: 600; color: var(--rq-text); line-height: 1.4;
+}
+.rtlqos .rq-cl-split {
+	display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px 20px; align-items: stretch;
+}
+.rtlqos .rq-cl-split-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rtlqos .rq-cl-subgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rtlqos .rq-cl-lim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rtlqos .rq-cl-lim-row .rq-applim-pills { margin-top: 0; }
+.rtlqos .rq-cl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rtlqos .rq-cl-field > label { font-size: 12px; font-weight: 600; color: var(--rq-text); margin: 0; text-align: left; }
+.rtlqos .rq-cl-field input[type="text"],
+.rtlqos .rq-cl-field input[type="number"],
+.rtlqos .rq-cl-field select {
+	width: 100%; height: auto; min-height: var(--v-ctl-h, 34px); line-height: 1.35; padding: 5px 10px;
+	border-radius: var(--rq-radius-ctl); border: 1px solid var(--rq-border-2);
+	background-color: var(--rq-surface-2); color: var(--rq-text); font-size: 13px;
+}
+.rtlqos .rq-cl-sw-panel {
+	padding: 12px 14px; border-radius: var(--v-r-lg, 8px);
+	border: 1px solid var(--rq-border); background: var(--rq-inset);
+	display: flex; flex-direction: column; justify-content: center; gap: 10px;
+}
+.rtlqos .rq-cl-sw-row {
+	display: flex; align-items: center; justify-content: space-between; gap: 12px;
+	width: 100%; text-align: left; margin: 0; padding-bottom: 10px;
+	border-bottom: 1px solid var(--rq-border); cursor: pointer; user-select: none; font-weight: 400;
+}
+.rtlqos .rq-cl-sw-row:last-child { padding-bottom: 0; border-bottom: none; }
+.rtlqos .rq-cl-sw-title { font-size: 12.5px; font-weight: 600; color: var(--rq-text); line-height: 1.4; }
+.rtlqos .rq-cl-sw { position: relative; display: inline-flex; align-items: center; flex: none; }
+.rtlqos .rq-cl-sw input[type="checkbox"] {
+	position: absolute !important; opacity: 0 !important; width: 0 !important; height: 0 !important;
+	margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: hidden !important;
+	pointer-events: none;
+}
+.rtlqos .rq-cl-sw-track {
+	position: relative; display: inline-block; width: 34px; height: 19px; flex: none;
+	border-radius: 99px; background: var(--rq-border-2); transition: background .16s ease;
+}
+.rtlqos .rq-cl-sw-track::after {
+	content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
+	border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+	transition: transform .16s ease;
+}
+.rtlqos .rq-cl-sw input[type="checkbox"]:checked + .rq-cl-sw-track { background: var(--rq-accent-fill); }
+.rtlqos .rq-cl-sw input[type="checkbox"]:checked + .rq-cl-sw-track::after { transform: translateX(15px); }
+.rtlqos .rq-cl-sw input[type="checkbox"]:disabled + .rq-cl-sw-track { opacity: .5; cursor: not-allowed; }
+.rtlqos .rq-cl-banner { margin: 0 0 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.rtlqos .rq-cl-banner.is-warn { border-color: rgba(251, 99, 64, .4); background: rgba(251, 99, 64, .08); }
+.rq-applim-action-btn.is-wl-active {
+	background: rgba(45, 206, 137, .14) !important;
+	border-color: var(--rq-good) !important;
+	color: var(--rq-good) !important;
+}
+.rq-cl-wl-note {
+	padding: 10px 12px; border-radius: var(--rq-radius-ctl, 6px);
+	background: rgba(45, 206, 137, .08); border: 1px solid rgba(45, 206, 137, .32);
+	color: var(--rq-text); font-size: 12px; line-height: 1.55;
+}
+@media (max-width: 860px) {
+	.rtlqos .rq-cl-split, .rtlqos .rq-cl-subgrid { grid-template-columns: 1fr; }
+}

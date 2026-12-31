@@ -1,0 +1,7 @@
+config global 'global'
+	option enabled '0'
+	option global_enabled '1'
+	option global_limit '500'
+	option global_proto 'all'
+	option exclude_dns '1'
+	option lan_ifname 'br-lan'

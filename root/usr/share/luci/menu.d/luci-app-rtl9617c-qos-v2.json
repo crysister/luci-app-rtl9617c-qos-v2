@@ -53,6 +53,18 @@
 			"acl": [ "luci-app-rtl9617c-qos-v2" ]
 		}
 	},
+	"admin/network/rtl9617c_qos_v2/connlimit": {
+		"title": "Connection Limits",
+		"order": 42,
+		"action": {
+			"type": "view",
+			"path": "rtl9617c-qos-v2/connlimit"
+		},
+		"depends": {
+			"acl": [ "luci-app-rtl9617c-qos-v2" ],
+			"fs": { "/proc/rtl9617c_connlimit/stats": "file" }
+		}
+	},
 	"admin/network/rtl9617c_qos_v2/applimit": {
 		"title": "App & Domain Rate Limiting",
 		"order": 45,

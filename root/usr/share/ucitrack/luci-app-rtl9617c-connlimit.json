@@ -1,0 +1,4 @@
+{
+	"config": "rtl9617c_connlimit",
+	"init": "rtl9617c-connlimit"
+}

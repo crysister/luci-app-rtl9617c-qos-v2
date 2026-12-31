@@ -4076,3 +4076,212 @@ msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/port_policer。开�
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr "硬件端口入口限速（L3TE POL3/Port + L2TE）：开启 FE 硬件加速时仍对 LAN 端口上行流量生效，同时支持 pon0 入口限速。"
+
+# Connection Limits (kmod-rtl9617c-connlimit)
+
+msgid "%d / MAC"
+msgstr "%d / MAC"
+
+msgid "%d cap · %d whitelist"
+msgstr "%d 条限连 · %d 条白名单"
+
+msgid "%s dropped"
+msgstr "%s 次丢弃"
+
+msgid "+ Add Device Cap"
+msgstr "+ 添加单设备限连"
+
+msgid "+ Add Whitelist"
+msgstr "+ 添加白名单"
+
+msgid "-- Pick an online LAN device --"
+msgstr "-- 选择在线局域网设备 --"
+
+msgid "ASIC Hardware Flow Table"
+msgstr "ASIC 硬件流表占用"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Active / Cap"
+msgstr "活跃 / 上限"
+
+msgid "Active Unlisted LAN Clients (Top 16)"
+msgstr "未单独配置的活跃 LAN 设备（按连接数排行 Top 16）"
+
+msgid "Active: %s"
+msgstr "活跃：%s"
+
+msgid "Add Connection Limit Rule"
+msgstr "添加单设备连接数规则"
+
+msgid "All"
+msgstr "全部"
+
+msgid "Allow external DNS queries even when a client reaches its cap."
+msgstr "超限时仍放行外部 DNS，避免设备断网假象"
+
+msgid "Apply to unlisted LAN devices"
+msgstr "对未单独配置的 LAN 设备统一生效"
+
+msgid "Client Connection Limits"
+msgstr "客户端连接数限制"
+
+msgid "Connection Limits"
+msgstr "连接数限制"
+
+msgid "Connection limiter is disabled (0% CPU). Enable the switch above to cap per-MAC connections."
+msgstr "连接数限制当前已关闭（0% CPU 占用），打开上方开关即可按 MAC 限制并发连接数。"
+
+msgid "Constant-time atomic counter; established flows forward in ASIC at 0% CPU."
+msgstr "严格 O(1) 原子计数；已放行连接由 ASIC 硬件 0% CPU 线速转发。"
+
+msgid "Delete rule for \"%s\" (%s)?"
+msgstr "确定删除「%s」（%s）的规则吗？"
+
+msgid "Device / MAC / IP"
+msgstr "设备名称 / MAC / IP"
+
+msgid "Edit Connection Limit Rule"
+msgstr "编辑单设备连接数规则"
+
+msgid "Enable Connection Limits"
+msgstr "启用连接数限制"
+
+msgid "Error"
+msgstr "异常"
+
+msgid "Excess Connections Dropped"
+msgstr "超限连接丢弃"
+
+msgid "Exempt DNS (port 53)"
+msgstr "豁免 DNS 查询（53 端口）"
+
+msgid "Global %d/MAC"
+msgstr "全局 %d/MAC"
+
+msgid "Global Default Per-MAC Cap"
+msgstr "全局默认单 MAC 连接数上限"
+
+msgid "Global Off"
+msgstr "全局已关闭"
+
+msgid "Global limit must be 0 or between 10 and 65535."
+msgstr "全局上限需为 0 或 10 到 65535 之间。"
+
+msgid "Global policy saved."
+msgstr "全局策略已保存并生效。"
+
+msgid "Guest / IoT Cap (150)"
+msgstr "访客 / IoT 限连（150）"
+
+msgid "Kernel module kmod-rtl9617c-connlimit is not loaded (/proc/rtl9617c_connlimit/stats missing)."
+msgstr "内核模块 kmod-rtl9617c-connlimit 未加载（缺少 /proc/rtl9617c_connlimit/stats）。"
+
+msgid "LAN Interface"
+msgstr "监听 LAN 接口"
+
+msgid "Live O(1) kernel counters"
+msgstr "实时 O(1) 内核计数"
+
+msgid "Max Concurrent Connections (IPv4 + IPv6 combined per MAC)"
+msgstr "单 MAC 最大并发连接数（IPv4 + IPv6 合计）"
+
+msgid "Max Concurrent Connections per MAC (IPv4 + IPv6)"
+msgstr "单 MAC 最大并发连接数（IPv4 + IPv6 合并）"
+
+msgid "Max connections must be between 10 and 65535."
+msgstr "最大连接数需在 10 到 65535 之间。"
+
+msgid "Mode"
+msgstr "策略"
+
+msgid "N/A"
+msgstr "不可用"
+
+msgid "No per-device overrides. All LAN clients follow the global per-MAC cap."
+msgstr "暂无单设备覆盖规则，所有 LAN 设备统一按全局单 MAC 上限生效。"
+
+msgid "Not Loaded"
+msgstr "未加载"
+
+msgid "O(1) Atomic Ready"
+msgstr "O(1) 原子引擎就绪"
+
+msgid "O(1) Kernel Engine"
+msgstr "O(1) 内核计数引擎"
+
+msgid "O(1) bidirectional atomic per-MAC connection limiter protecting the %s 65,536-entry hardware flow table at near-zero CPU."
+msgstr "基于 O(1) 原子计数的单 MAC 双向（出站 + 入站）并发连接数限制，零链表扫描保护 %s 65,536 条硬件流表不被打满。"
+
+msgid "P2P / BT Cap (300)"
+msgstr "P2P / BT 限连（300）"
+
+msgid "PCDN / High-Load Cap (2000)"
+msgstr "PCDN / 高并发设备限连（2000）"
+
+msgid "Per-Device Rules"
+msgstr "单设备覆盖规则"
+
+msgid "Per-MAC Limit"
+msgstr "单 MAC 限连"
+
+msgid "Please enter a valid MAC address."
+msgstr "请输入合法的 MAC 地址。"
+
+msgid "Protocol Scope"
+msgstr "适用协议"
+
+msgid "Quick Action"
+msgstr "快捷操作"
+
+msgid "Quick Per-Device Presets"
+msgstr "单设备限连与白名单快捷预设"
+
+msgid "Quick Select Online Device"
+msgstr "快速选择在线设备"
+
+msgid "Rule applied for %s."
+msgstr "已为 %s 下发连接数规则。"
+
+msgid "Save & Apply"
+msgstr "保存并生效"
+
+msgid "Save Global Policy"
+msgstr "保存全局策略"
+
+msgid "Set Cap"
+msgstr "设为限连"
+
+msgid "Shared %s L3FE hash table (~32,768 bidirectional flows max). Cap PCDN devices to keep headroom."
+msgstr "%s L3FE 共享硬件 Hash 流表（双向约 32,768 条上限），限制高并发设备可为全网预留硬件卸载余量。"
+
+msgid "TCP + UDP"
+msgstr "TCP + UDP"
+
+msgid "TCP + UDP (All)"
+msgstr "TCP + UDP（全部）"
+
+msgid "TCP only"
+msgstr "仅 TCP"
+
+msgid "Tracked LAN flows: %s · Drops excess new connections before DPI & flow offload."
+msgstr "已纳管 LAN 活跃连接：%s 条 · 超限首包在 DPI 与硬件流表前直接丢弃。"
+
+msgid "UDP only"
+msgstr "仅 UDP"
+
+msgid "When off, only per-device override rules below are enforced."
+msgstr "关闭后仅下方「单设备覆盖规则」执行限连"
+
+msgid "Whitelist"
+msgstr "白名单"
+
+msgid "Whitelist (Unlimited)"
+msgstr "白名单（不限连）"
+
+msgid "Whitelist: Exempts this MAC from the global cap while still reporting its O(1) active connection count."
+msgstr "白名单豁免：跳过全局连接数限制，同时仍实时显示该设备的 O(1) 活跃连接数。"
+
+msgid "e.g. PCDN Box / NAS"
+msgstr "例如：PCDN 盒子 / NAS"

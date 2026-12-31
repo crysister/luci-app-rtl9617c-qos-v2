@@ -8,6 +8,7 @@ import { parse_audit_line } from 'rtl9617c.audit_event';
 import { parse_fe_state, parse_port_policer } from 'rtl9617c.qos_v2_probe';
 import * as auditlog from 'rtl9617c.qos_v2_syslog';
 import * as auditnas from 'rtl9617c.qos_v2_nas';
+import * as connlimit from 'rtl9617c.qos_v2_connlimit';
 
 const SYSLOG_BIN = '/usr/libexec/rtl9617c-audit-syslog';
 const SYSLOG_INIT = '/etc/init.d/rtl9617c-audit-syslog';
@@ -1271,6 +1272,16 @@ function read_vpn_status() {
 		interfaces: read_vpn_interfaces(),
 		crypto: read_crypto_status()
 	};
+}
+
+function run_connlimit_apply(action) {
+	if (!access(connlimit.APPLY_BIN, 'x'))
+		return { ok: false, error: 'apply script missing' };
+	if (!access(connlimit.PROC_CFG, 'w'))
+		return { ok: false, error: 'kernel module rtl9617c-connlimit not loaded' };
+	if (system([connlimit.APPLY_BIN, action]) != 0)
+		return { ok: false, error: 'failed to apply configuration to kernel module' };
+	return { ok: true };
 }
 
 const methods = {
@@ -3574,6 +3585,191 @@ const methods = {
 			let ok = write_debugfs_cmd(path, s);
 			return ok ? { ok: true, mirror: qos.parse_mirror(readfile(path)) }
 				  : { ok: false, error: last_debugfs_error || 'mirror command failed', mirror: qos.parse_mirror(readfile(path)) };
+		}
+	},
+
+	connlimit_status: {
+		call: function() {
+			let u = cursor();
+			u.load('rtl9617c_connlimit');
+			let g = u.get_all('rtl9617c_connlimit', 'global') || {};
+			let proc_txt = readfile(connlimit.PROC_STATS);
+			let ps = connlimit.parse_proc_stats(proc_txt);
+			let fe_st = parse_fe_state(readfile(fe_debugfs_file('state')));
+
+			let rules = [];
+			let configured = {};
+			u.foreach('rtl9617c_connlimit', 'rule', function(s) {
+				let sid = connlimit.norm_id(s['.name']);
+				let mac = connlimit.norm_mac(s.mac);
+				if (!sid || !mac)
+					return;
+				configured[mac] = true;
+				let mode = (lc(trim('' + (s.mode ?? 'limit'))) == 'whitelist') ? 'whitelist' : 'limit';
+				let st = ps.by_mac[mac] || { active: 0, drops: 0 };
+				push(rules, {
+					id: sid,
+					enabled: connlimit.truthy(s.enabled ?? '1'),
+					name: trim('' + (s.name ?? '')),
+					mac: mac,
+					mode: mode,
+					max_conn: mode == 'whitelist' ? 0 : connlimit.norm_limit(s.max_conn ?? '300', 300),
+					proto: connlimit.norm_proto(s.proto ?? 'all'),
+					active: st.active,
+					drops: st.drops
+				});
+			});
+
+			let active_unlisted = [];
+			for (let mac, st in ps.by_mac) {
+				if (configured[mac] || (st.active <= 0 && st.drops <= 0))
+					continue;
+				push(active_unlisted, { mac: mac, active: st.active, drops: st.drops });
+			}
+			sort(active_unlisted, (a, b) => (b.active - a.active) || (b.drops - a.drops));
+			if (length(active_unlisted) > 16)
+				active_unlisted = slice(active_unlisted, 0, 16);
+
+			return {
+				ok: true,
+				soc: detect_soc_name(),
+				module_ready: (proc_txt != null),
+				global: {
+					enabled: connlimit.truthy(g.enabled ?? '0'),
+					global_enabled: connlimit.truthy(g.global_enabled ?? '1'),
+					global_limit: connlimit.norm_limit(g.global_limit ?? '500', 500),
+					global_proto: connlimit.norm_proto(g.global_proto ?? 'all'),
+					exclude_dns: connlimit.truthy(g.exclude_dns ?? '1'),
+					lan_ifname: connlimit.norm_ifs(g.lan_ifname ?? 'br-lan', ' ')
+				},
+				rules: rules,
+				active_unlisted: active_unlisted,
+				stats: {
+					tracked: ps.tracked,
+					total_drops: ps.total_drops
+				},
+				fe: {
+					available: !!fe_st.available,
+					flows: fe_st.flows || 0,
+					hash_entries: fe_st.hash_entries || 65536
+				}
+			};
+		}
+	},
+
+	connlimit_save_global: {
+		args: { enabled: true, global_enabled: true, global_limit: 500, global_proto: 'all', exclude_dns: true, lan_ifname: 'br-lan' },
+		call: function(req) {
+			let a = req.args || {};
+			let u = cursor();
+			u.load('rtl9617c_connlimit');
+			if (!u.get('rtl9617c_connlimit', 'global'))
+				u.set('rtl9617c_connlimit', 'global', 'global');
+			if (a.enabled != null)
+				u.set('rtl9617c_connlimit', 'global', 'enabled', connlimit.truthy(a.enabled) ? '1' : '0');
+			if (a.global_enabled != null)
+				u.set('rtl9617c_connlimit', 'global', 'global_enabled', connlimit.truthy(a.global_enabled) ? '1' : '0');
+			if (a.global_limit != null) {
+				let lim = connlimit.norm_limit(a.global_limit, 500);
+				if (lim > 0 && lim < 10)
+					return { ok: false, error: 'global_limit must be 0 or >= 10' };
+				u.set('rtl9617c_connlimit', 'global', 'global_limit', '' + lim);
+			}
+			if (a.global_proto != null)
+				u.set('rtl9617c_connlimit', 'global', 'global_proto', connlimit.norm_proto(a.global_proto));
+			if (a.exclude_dns != null)
+				u.set('rtl9617c_connlimit', 'global', 'exclude_dns', connlimit.truthy(a.exclude_dns) ? '1' : '0');
+			if (a.lan_ifname != null)
+				u.set('rtl9617c_connlimit', 'global', 'lan_ifname', connlimit.norm_ifs(a.lan_ifname, ' '));
+			u.commit('rtl9617c_connlimit');
+			return run_connlimit_apply('apply');
+		}
+	},
+
+	connlimit_rule_save: {
+		args: { id: '', enabled: true, name: '', mac: '', mode: 'limit', max_conn: 300, proto: 'all' },
+		call: function(req) {
+			let a = req.args || {};
+			let mac = connlimit.norm_mac(a.mac);
+			if (!mac)
+				return { ok: false, error: 'invalid MAC address' };
+			let mode = (lc(trim('' + (a.mode ?? 'limit'))) == 'whitelist') ? 'whitelist' : 'limit';
+			let max_conn = mode == 'whitelist' ? 0 : connlimit.norm_limit(a.max_conn, 300);
+			if (mode == 'limit' && max_conn < 10)
+				return { ok: false, error: 'max_conn must be >= 10' };
+
+			let u = cursor();
+			u.load('rtl9617c_connlimit');
+			let sid = a.id ? connlimit.norm_id(a.id) : null;
+			if (a.id && !sid)
+				return { ok: false, error: 'invalid rule id' };
+
+			let dup = false;
+			u.foreach('rtl9617c_connlimit', 'rule', function(s) {
+				if (sid && s['.name'] == sid)
+					return;
+				if (connlimit.norm_mac(s.mac) == mac)
+					dup = true;
+			});
+			if (dup)
+				return { ok: false, error: `rule already exists for ${mac}` };
+
+			if (!sid) {
+				sid = 'r_' + replace(mac, /:/g, '');
+				if (u.get('rtl9617c_connlimit', sid))
+					sid = `r_${time()}`;
+				u.set('rtl9617c_connlimit', sid, 'rule');
+			} else if (u.get('rtl9617c_connlimit', sid) != 'rule') {
+				return { ok: false, error: 'rule not found' };
+			}
+
+			u.set('rtl9617c_connlimit', sid, 'enabled', (a.enabled == null || connlimit.truthy(a.enabled)) ? '1' : '0');
+			u.set('rtl9617c_connlimit', sid, 'name', substr(trim('' + (a.name ?? '')), 0, 64));
+			u.set('rtl9617c_connlimit', sid, 'mac', mac);
+			u.set('rtl9617c_connlimit', sid, 'mode', mode);
+			u.set('rtl9617c_connlimit', sid, 'max_conn', '' + max_conn);
+			u.set('rtl9617c_connlimit', sid, 'proto', connlimit.norm_proto(a.proto));
+			u.commit('rtl9617c_connlimit');
+			return run_connlimit_apply('apply');
+		}
+	},
+
+	connlimit_rule_toggle: {
+		args: { id: '', enabled: true },
+		call: function(req) {
+			let a = req.args || {};
+			let sid = connlimit.norm_id(a.id);
+			if (!sid)
+				return { ok: false, error: 'invalid rule id' };
+			let u = cursor();
+			u.load('rtl9617c_connlimit');
+			if (u.get('rtl9617c_connlimit', sid) != 'rule')
+				return { ok: false, error: 'rule not found' };
+			u.set('rtl9617c_connlimit', sid, 'enabled', connlimit.truthy(a.enabled) ? '1' : '0');
+			u.commit('rtl9617c_connlimit');
+			return run_connlimit_apply('apply');
+		}
+	},
+
+	connlimit_rule_delete: {
+		args: { id: '' },
+		call: function(req) {
+			let sid = connlimit.norm_id((req.args || {}).id);
+			if (!sid)
+				return { ok: false, error: 'invalid rule id' };
+			let u = cursor();
+			u.load('rtl9617c_connlimit');
+			if (u.get('rtl9617c_connlimit', sid) != 'rule')
+				return { ok: false, error: 'rule not found' };
+			u.delete('rtl9617c_connlimit', sid);
+			u.commit('rtl9617c_connlimit');
+			return run_connlimit_apply('apply');
+		}
+	},
+
+	connlimit_clear_counters: {
+		call: function() {
+			return run_connlimit_apply('clear');
 		}
 	}
 };

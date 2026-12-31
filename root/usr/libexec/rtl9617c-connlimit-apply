@@ -1,0 +1,25 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 coffeelb
+'use strict';
+
+import { cursor } from 'uci';
+import * as cl from 'rtl9617c.qos_v2_connlimit';
+
+let mode = ARGV[0] || 'apply';
+
+if (mode == 'clear')
+	exit(cl.write_proc_file(cl.PROC_CFG, cl.build_clear_payload()) ? 0 : 1);
+
+if (mode == 'stop')
+	exit(cl.write_proc_file(cl.PROC_CFG, cl.build_stop_payload()) ? 0 : 1);
+
+let u = cursor();
+u.load('rtl9617c_connlimit');
+let g = u.get_all('rtl9617c_connlimit', 'global') || {};
+let rules = [];
+u.foreach('rtl9617c_connlimit', 'rule', function(s) {
+	push(rules, s);
+});
+
+exit(cl.write_proc_file(cl.PROC_CFG, cl.build_apply_payload(g, rules)) ? 0 : 1);
