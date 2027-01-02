@@ -4076,3 +4076,51 @@ msgstr "当前内核未提供 /sys/kernel/debug/rtl9617c_te/port_policer。开�
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr "硬件端口入口限速（L3TE POL3/Port + L2TE）：开启 FE 硬件加速时仍对 LAN 端口上行流量生效，同时支持 pon0 入口限速。"
+
+msgid "%d total (UL + DL)"
+msgstr "共 %d 个（上传 + 下载）"
+
+msgid "Enter a whole number from 0 to %d."
+msgstr "请输入 0 到 %d 之间的整数。"
+
+msgid "Auto monitor settings saved."
+msgstr "自动监控设置已保存。"
+
+msgid "Auto Device Traffic Monitor"
+msgstr "自动监控设备流量"
+
+msgid "Monitor devices automatically"
+msgstr "自动监控设备流量"
+
+msgid "Auto monitor is off."
+msgstr "自动监控未开启。"
+
+msgid "Auto standby"
+msgstr "自动·待位"
+
+msgid "Maximum monitored devices"
+msgstr "自动监控最大设备数"
+
+msgid "Never disable by auto monitor"
+msgstr "禁止自动监控关闭规则"
+
+msgid "Devices on: %d of %d (%d protected), %d standby."
+msgstr "已启用设备：%d / %d（其中 %d 个禁止自动关闭），待位 %d 个。"
+
+msgid "Protected"
+msgstr "禁止关闭"
+
+msgid "All rate-limit and monitor rules share this device limit."
+msgstr "所有限速和监控规则共用这个设备数上限。"
+
+msgid "Rules without \"Never disable by auto monitor\" may be switched off automatically, including speed limits."
+msgstr "未勾选“禁止自动监控关闭规则”的规则（包括限速规则）可能被自动停用。"
+
+msgid "Auto-added rules are monitor-only."
+msgstr "自动添加的规则只监控流量。"
+
+msgid "When full, automatically disable offline monitor rules"
+msgstr "满最大值时，自动关闭离线的监控规则"
+
+msgid "Turn off auto monitor? Auto-added rules are disabled (not deleted) and your rules it switched off are switched on again."
+msgstr "关闭自动监控？自动添加的规则会停用（不删除），被它停用的手动规则会重新启用。"

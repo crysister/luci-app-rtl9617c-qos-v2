@@ -509,7 +509,7 @@ function apply_hostpol(enabled, host_sections, now_tm) {
 		return 0;
 	let parsed = qos.parse_hostpol(cur_txt);
 	let plan = enabled
-		? qos.build_host_desired(host_sections, now_tm)
+		? qos.build_host_desired(host_sections, now_tm, parsed)
 		: { desired: {}, ordered: [], warnings: [], vmeters_used: 0 };
 	for (let w in plan.warnings)
 		log_warn(w);
