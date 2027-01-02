@@ -15,8 +15,9 @@ var callHostStatus = (q && typeof q.callHostStatus === 'function')
 	? q.callHostStatus : hDecl('host_status');
 var callHostSave = hDecl('host_save', [
 	'id', 'enabled', 'name', 'mac', 'action', 'ingress_kbps', 'egress_kbps',
-	'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end'
+	'schedule_enabled', 'schedule_days', 'schedule_start', 'schedule_end', 'keep'
 ]);
+var callAutomonSave = hDecl('automon_save', ['enabled', 'max_auto', 'online_only']);
 var callHostToggle = (q && typeof q.callHostToggle === 'function')
 	? q.callHostToggle : hDecl('host_toggle', ['id', 'enabled']);
 var callHostDelete = (q && typeof q.callHostDelete === 'function')
@@ -129,6 +130,66 @@ return view.extend({
 		var liveMount = E('div');
 		var triggerRefresh = null;
 
+		/* Lives outside liveMount so the 4s refresh never steals focus or edits. */
+		var amStatus = E('p', { class: 'rq-note', style: 'margin:8px 0 0' });
+		var amCard = (function() {
+			var am = initData.automon || {};
+			var enabledCb = E('input', { type: 'checkbox', checked: am.enabled ? 'checked' : null });
+			var onlineCb = E('input', { type: 'checkbox', checked: am.online_only ? 'checked' : null });
+			var maxInp = E('input', {
+				type: 'number', min: '0', step: '1', style: 'width:90px',
+				max: String(am.hw_entries || 32),
+				value: String(am.max_auto != null ? am.max_auto : (am.hw_entries || 32))
+			});
+			var saveBtn = E('button', {
+				type: 'button',
+				class: 'btn cbi-button cbi-button-apply rq-btn-sm',
+				disabled: canWrite ? null : 'disabled',
+				click: function() {
+					var hw = (state.data.automon && state.data.automon.hw_entries) || 32;
+					var max = Number(maxInp.value);
+					if (maxInp.value === '' || Math.floor(max) !== max || max < 0 || max > hw) {
+						ui.addNotification(null, E('p', {}, [_('Enter a whole number from 0 to %d.').format(hw)]), 'error');
+						return;
+					}
+					if (!enabledCb.checked && state.data.automon && state.data.automon.enabled &&
+					    !window.confirm(_('Turn off auto monitor? Auto-added rules are disabled (not deleted) and your rules it switched off are switched on again.')))
+						return;
+					saveBtn.disabled = true;
+					callAutomonSave(enabledCb.checked, max, onlineCb.checked).then(function(res) {
+						saveBtn.disabled = false;
+						if (!res || !res.ok) {
+							ui.addNotification(null, E('p', {}, [_('Save failed: %s').format((res && res.error) || '')]), 'error');
+							return;
+						}
+						ui.addNotification(null, E('p', {}, [_('Auto monitor settings saved.')]), 'info');
+						if (triggerRefresh) triggerRefresh();
+					}).catch(function(err) {
+						saveBtn.disabled = false;
+						ui.addNotification(null, E('p', {}, [_('Save failed: %s').format(err.message || String(err))]), 'error');
+					});
+				}
+			}, [_('Save')]);
+			var row = function(el, text) {
+				return E('label', { style: 'display:flex;align-items:center;gap:6px' }, [el, text]);
+			};
+			return q.card(_('Auto Device Traffic Monitor'), saveBtn, [
+				E('div', { style: 'display:flex;align-items:center;gap:20px;flex-wrap:wrap' }, [
+					row(enabledCb, _('Monitor devices automatically')),
+					row(maxInp, _('Maximum monitored devices')),
+					row(onlineCb, _('When full, automatically disable offline monitor rules'))
+				]),
+				E('p', { class: 'rq-note', style: 'margin:8px 0 0' }, [
+					_('All rate-limit and monitor rules share this device limit.'),
+					E('br'),
+					_('Rules without "Never disable by auto monitor" may be switched off automatically, including speed limits.'),
+					E('br'),
+					_('Auto-added rules are monitor-only.')
+				]),
+				amStatus
+			]);
+		})();
+
 		function openHostModal(initial, isEdit) {
 			if (!canWrite) return;
 			var draft = {
@@ -143,6 +204,7 @@ return view.extend({
 				schedule_days: String((initial && initial.schedule_days) || '1,2,3,4,5,6,7'),
 				schedule_start: String((initial && initial.schedule_start) || '22:00'),
 				schedule_end: String((initial && initial.schedule_end) || '07:00'),
+				keep: !!(initial && initial.keep),
 				saving: false,
 				error: ''
 			};
@@ -309,7 +371,8 @@ return view.extend({
 							draft.schedule_enabled,
 							draft.schedule_days,
 							draft.schedule_start,
-							draft.schedule_end
+							draft.schedule_end,
+							draft.keep && draft.action !== 'block'
 						).then(function(res) {
 							draft.saving = false;
 							if (!res || !res.ok) {
@@ -356,6 +419,14 @@ return view.extend({
 						])
 					]),
 					actionSection,
+					isBlk ? null : E('label', { style: 'display:flex;align-items:center;gap:6px;margin:10px 0' }, [
+						E('input', {
+							type: 'checkbox',
+							checked: draft.keep ? 'checked' : null,
+							change: function(ev) { draft.keep = ev.target.checked; }
+						}),
+						_('Never disable by auto monitor')
+					]),
 					q.renderScheduleEditor(draft, renderModalBody),
 					errBox,
 					E('div', { class: 'rq-cat-footer' }, [
@@ -423,6 +494,12 @@ return view.extend({
 				}, [_('Enable Master QoS')]) : null
 			]) : null;
 
+			var am = d.automon || {};
+			dom.content(amStatus, [am.enabled
+				? _('Devices on: %d of %d (%d protected), %d standby.').format(
+					am.active || 0, am.max_auto || 0, am.keep || 0, am.standby || 0)
+				: _('Auto monitor is off.')]);
+
 			/* KPI Row */
 			var k1 = q.card(_('Active Device Limits & Blacklist'),
 				hp.available ? q.badge(_('Hardware Engine Ready'), 'good') : q.badge(_('Driver Not Ready'), 'danger'),
@@ -438,7 +515,7 @@ return view.extend({
 				]);
 
 			var k2 = q.card(_('Hardware Rate Limiters Used'),
-				q.badge(_('32 total (UL + DL)'), (hp.vmeters_used || 0) >= 28 ? 'warn' : 'good'),
+				q.badge(_('%d total (UL + DL)').format(hp.vmeters_max || 32), (hp.vmeters_used || 0) >= (hp.vmeters_max || 32) - 4 ? 'warn' : 'good'),
 				[
 					E('div', { class: 'rq-kpi' }, [
 						_('%d / %d used').format(hp.vmeters_used || 0, hp.vmeters_max || 32)
@@ -595,6 +672,9 @@ return view.extend({
 						E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap' }, [
 							E('strong', {}, [label]),
 							isBlk ? E('span', { class: 'rq-block-tag' }, ['🚫 ' + _('Silent Drop')]) : null,
+							r.auto ? q.badge(_('Auto'), 'good') : null,
+							r.auto_off ? q.badge(_('Auto standby'), '') : null,
+							r.keep ? q.badge(_('Protected'), '') : null,
 							q.scheduleBadge(r)
 						]),
 						E('div', { class: 'rq-note rq-mono', style: 'margin:3px 0 0' }, [
@@ -748,7 +828,7 @@ return view.extend({
 		var pageEl = q.setupLivePage(
 			_('Per-Device Rate Limiting & Silent Blacklist'),
 			_('Configure per-MAC ASIC upload/download rate limits or silent packet-drop blackholes (keeps Wi-Fi/LAN link alive, drops all data packets) with optional weekly & overnight schedules.'),
-			liveMount,
+			E('div', {}, [amCard, liveMount]),
 			function(next) {
 				if (next && next.ok) {
 					applimitLink.style.display = next.dpi_available ? '' : 'none';

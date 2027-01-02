@@ -11,6 +11,7 @@ AUDIT_LOG_BIN=/usr/libexec/rtl9617c-audit-logger
 SYSLOG_INIT=/etc/init.d/rtl9617c-audit-syslog
 NAS_INIT=/etc/init.d/rtl9617c-audit-nas
 SCHED_INIT=/etc/init.d/rtl9617c-qos-v2-sched
+AUTOMON_INIT=/etc/init.d/rtl9617c-qos-v2-automon
 
 start_service() {
 	[ -x "$APPLY_BIN" ] || chmod 0755 "$APPLY_BIN" 2>/dev/null
@@ -48,9 +49,11 @@ start_service() {
 	[ ! -x "$SYSLOG_INIT" ] || "$SYSLOG_INIT" reload
 	[ ! -x "$NAS_INIT" ] || "$NAS_INIT" reload
 	[ ! -x "$SCHED_INIT" ] || "$SCHED_INIT" reload
+	[ ! -x "$AUTOMON_INIT" ] || "$AUTOMON_INIT" reload
 }
 
 stop_service() {
+	[ ! -x "$AUTOMON_INIT" ] || "$AUTOMON_INIT" stop
 	[ ! -x "$SCHED_INIT" ] || "$SCHED_INIT" stop
 	[ ! -x "$NAS_INIT" ] || "$NAS_INIT" stop
 	[ ! -x "$SYSLOG_INIT" ] || "$SYSLOG_INIT" stop

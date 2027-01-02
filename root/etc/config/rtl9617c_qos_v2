@@ -47,3 +47,8 @@ config audit 'audit'
 	option storage_mode 'auto'
 	option usb_path ''
 	option retain_days '7'
+
+config automon 'automon'
+	option enabled '0'
+	option online_only '0'
+	list ifname 'br-lan'

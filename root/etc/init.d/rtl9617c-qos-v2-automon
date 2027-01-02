@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Auto device traffic monitor; runs only when enabled together with QoS.
+USE_PROCD=1
+AUTOMON_BIN=/usr/libexec/rtl9617c-qos-v2-automon
+
+start_service() {
+	local qos_en am_en
+	config_load rtl9617c_qos_v2
+	config_get_bool qos_en global enabled 1
+	config_get_bool am_en automon enabled 0
+	[ "$qos_en" = "1" ] && [ "$am_en" = "1" ] || return 0
+
+	[ -x "$AUTOMON_BIN" ] || chmod 0755 "$AUTOMON_BIN" 2>/dev/null
+	[ -x "$AUTOMON_BIN" ] || return 1
+
+	procd_open_instance automon
+	procd_set_param command "$AUTOMON_BIN"
+	procd_set_param respawn 3600 10 5
+	procd_set_param nice 10
+	procd_set_param stdout 0
+	procd_set_param stderr 1
+	procd_close_instance
+}

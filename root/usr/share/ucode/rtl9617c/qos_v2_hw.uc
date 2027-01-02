@@ -815,13 +815,22 @@ export function normalize_host_rule(sec, now_tm) {
  * currently outside their active time window.
  * Enforces hardware caps (32 MAC slots, 32 directional vmeters) and unique MACs.
  */
-export function build_host_desired(sections, now_tm) {
+export function build_host_desired(sections, now_tm, limits) {
+	/* Limits reported by the driver; 32/32 when unknown. */
+	let max_entries = limits?.entries_max || HOSTPOL_MAX_ENTRIES;
+	let max_vmeters = limits?.vmeters_max || HOSTPOL_MAX_VMETERS;
 	let desired = {};
 	let ordered = [];
 	let warnings = [];
 	let vmeters = 0;
 
-	for (let sec in (sections || [])) {
+	/* Rules excluded from auto disable are placed first so they always get a slot. */
+	let by_priority = [
+		...filter(sections || [], (s) => is_truthy(s.keep ?? '0')),
+		...filter(sections || [], (s) => !is_truthy(s.keep ?? '0'))
+	];
+
+	for (let sec in by_priority) {
 		if (!is_truthy(sec.enabled ?? '1'))
 			continue;
 		let action = trim('' + (sec.action ?? 'limit')) == 'block' ? 'block' : 'limit';
@@ -839,8 +848,8 @@ export function build_host_desired(sections, now_tm) {
 			push(warnings, `Duplicate Host Policing MAC '${mac}' skipped`);
 			continue;
 		}
-		if (length(ordered) >= HOSTPOL_MAX_ENTRIES) {
-			push(warnings, `Host Policing entry limit (${HOSTPOL_MAX_ENTRIES}) exceeded; '${mac}' skipped`);
+		if (length(ordered) >= max_entries) {
+			push(warnings, `Host Policing entry limit (${max_entries}) exceeded; '${mac}' skipped`);
 			continue;
 		}
 		let ingress_kbps = parse_uint(sec.ingress_kbps ?? '0', 0, HOSTPOL_RATE_MAX_KBPS);
@@ -850,8 +859,8 @@ export function build_host_desired(sections, now_tm) {
 			continue;
 		}
 		let need_vm = (ingress_kbps > 0 ? 1 : 0) + (egress_kbps > 0 ? 1 : 0);
-		if (vmeters + need_vm > HOSTPOL_MAX_VMETERS) {
-			push(warnings, `Host '${mac}' skipped: hardware vmeter limit (${HOSTPOL_MAX_VMETERS}) exceeded`);
+		if (vmeters + need_vm > max_vmeters) {
+			push(warnings, `Host '${mac}' skipped: hardware vmeter limit (${max_vmeters}) exceeded`);
 			continue;
 		}
 		vmeters += need_vm;

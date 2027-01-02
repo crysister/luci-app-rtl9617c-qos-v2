@@ -1,0 +1,130 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Reads the IPv4 neighbor table and keeps auto monitor-only (0/0) host rules in sync.
+'use strict';
+
+import { popen, readfile } from 'fs';
+import { cursor } from 'uci';
+import * as qos from 'rtl9617c.qos_v2';
+import * as am from 'rtl9617c.qos_v2_automon';
+
+const CONF = 'rtl9617c_qos_v2';
+const APPLY_BIN = '/usr/libexec/rtl9617c-qos-v2-apply';
+const INTERVAL_MS = 45000;
+
+let stopping = false;
+signal('SIGINT', () => { stopping = true; });
+signal('SIGTERM', () => { stopping = true; });
+
+function lan_ifnames() {
+	let ctx = cursor();
+	ctx.load(CONF);
+	let v = ctx.get(CONF, 'automon', 'ifname');
+	if (v == null)
+		return ['br-lan'];
+	return type(v) == 'array' ? v : split(trim(v), /\s+/);
+}
+
+/* Passive IPv4 only: the MACs currently REACHABLE, no ping or other probing. */
+function read_online(ifnames) {
+	let online = {};
+	let p = popen('ip -4 neigh show 2>/dev/null', 'r');
+	if (!p)
+		return null;
+	let text = p.read('all') || '';
+	if (p.close() != 0)
+		return null;
+	for (let line in split(text, '\n')) {
+		let m = match(trim(line), /^[0-9.]+ dev ([a-zA-Z0-9_.-]+) lladdr ([0-9a-fA-F:]{17}) (.*)$/);
+		if (m == null || index(ifnames, m[1]) < 0)
+			continue;
+		let mac = qos.normalize_mac(m[2]);
+		let f = split(trim(m[3]), /\s+/);
+		if (mac != null && f[length(f) - 1] == 'REACHABLE')
+			online[mac] = true;
+	}
+	return online;
+}
+
+/* MAC -> host name ('' if none) for every DHCP lease. */
+function dhcp_leases() {
+	let res = {};
+	for (let line in split(readfile('/tmp/dhcp.leases') || '', '\n')) {
+		let f = split(trim(line), /\s+/);
+		if (length(f) >= 4)
+			res[lc(f[1])] = f[3] == '*' ? '' : substr(replace(f[3], /[[:cntrl:]]+/g, ''), 0, 48);
+	}
+	return res;
+}
+
+function tick() {
+	let ctx = cursor();
+	ctx.load(CONF);
+	let gsec = ctx.get_all(CONF, 'global') || {};
+	let hp = qos.parse_hostpol(readfile(qos.te_file('hostpol')));
+	let cfg = am.settings(ctx.get_all(CONF, 'automon'), hp.entries_max);
+	if (!cfg.enabled || !qos.is_truthy(gsec.enabled ?? '1'))
+		return false;
+
+	let hosts = [];
+	ctx.foreach(CONF, 'host', (s) => push(hosts, s));
+	let now_tm = localtime();
+
+	/* Full and offline eviction off: nothing to do, do not even scan. */
+	if (am.is_idle(hosts, cfg, now_tm))
+		return true;
+
+	let reachable = read_online(lan_ifnames());
+	/* A failed read must not be mistaken for "everyone is offline". */
+	if (reachable == null)
+		return true;
+
+	let leases = dhcp_leases();
+	let online = {};
+	for (let mac in keys(reachable))
+		online[mac] = leases[mac] || '';
+
+	let p = am.plan({
+		sections: hosts, online, leased: leases,
+		max_auto: cfg.max_auto, online_only: cfg.online_only,
+		hw_entries: hp.entries_max, hw_vmeters: hp.vmeters_max, now_tm
+	});
+
+	/* Commit (flash write) only when something really changed. */
+	if (!length(p.add) && !length(p.update) && !length(p.remove))
+		return true;
+
+	for (let id in p.remove)
+		ctx.delete(CONF, id);
+	for (let u in p.update) {
+		ctx.set(CONF, u.id, 'enabled', u.enabled ? '1' : '0');
+		if (u.enabled)
+			ctx.delete(CONF, u.id, 'am_off');
+		else
+			ctx.set(CONF, u.id, 'am_off', '1');
+	}
+	for (let a in p.add) {
+		let sid = ctx.add(CONF, 'host');
+		ctx.set(CONF, sid, 'enabled', a.enabled ? '1' : '0');
+		ctx.set(CONF, sid, 'auto', '1');
+		if (!a.enabled)
+			ctx.set(CONF, sid, 'am_off', '1');
+		ctx.set(CONF, sid, 'action', 'limit');
+		ctx.set(CONF, sid, 'mac', a.mac);
+		if (a.name != '')
+			ctx.set(CONF, sid, 'name', a.name);
+		ctx.set(CONF, sid, 'ingress_kbps', '0');
+		ctx.set(CONF, sid, 'egress_kbps', '0');
+	}
+	ctx.commit(CONF);
+	system([APPLY_BIN, 'hostpol-only']);
+	return true;
+}
+
+while (!stopping) {
+	if (!tick())
+		break;
+	if (!stopping)
+		sleep(INTERVAL_MS);
+}
+exit(0);

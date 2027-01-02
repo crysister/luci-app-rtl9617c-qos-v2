@@ -4,6 +4,7 @@
 import { access, chmod, error as fs_error, glob, mkdir, open, popen, readfile, readlink, rename, stat, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as qos from 'rtl9617c.qos_v2';
+import * as automon from 'rtl9617c.qos_v2_automon';
 import { parse_audit_line } from 'rtl9617c.audit_event';
 import { parse_fe_state, parse_port_policer } from 'rtl9617c.qos_v2_probe';
 import * as auditlog from 'rtl9617c.qos_v2_syslog';
@@ -1481,6 +1482,8 @@ const methods = {
 					return { ok: false, error: 'invalid rate kbps' };
 				let sid = existing || ctx.add('rtl9617c_qos_v2', 'host');
 				ctx.set('rtl9617c_qos_v2', sid, 'enabled', '1');
+				ctx.delete('rtl9617c_qos_v2', sid, 'auto');
+				ctx.delete('rtl9617c_qos_v2', sid, 'am_off');
 				ctx.set('rtl9617c_qos_v2', sid, 'action', 'limit');
 				ctx.set('rtl9617c_qos_v2', sid, 'mac', mac);
 				if (req.args.name)
@@ -3204,6 +3207,9 @@ const methods = {
 				let bc = (is_blk && nr.mac != '') ? (blk_cnt.by_mac[nr.mac] || null) : null;
 				push(rules, {
 					id: nr.id,
+					auto: automon.is_auto(s),
+					keep: automon.is_keep(s),
+					auto_off: automon.is_standby(s),
 					enabled: nr.enabled,
 					name: nr.name,
 					mac: nr.mac,
@@ -3241,6 +3247,13 @@ const methods = {
 				qos_enabled,
 				router_time: router_time_info(now_tm),
 				hostpol,
+				automon: {
+					...automon.settings(ctx.get_all('rtl9617c_qos_v2', 'automon'), hostpol.entries_max),
+					hw_entries: hostpol.entries_max,
+					active: length(filter(rules, (r) => r.effective_active && r.action == 'limit')),
+					standby: length(filter(rules, (r) => r.auto_off)),
+					keep: length(filter(rules, (r) => r.keep && r.enabled && r.action == 'limit'))
+				},
 				fe_summary,
 				dpi_available: !!(dpi && dpi.available),
 				mac_block_supported: !!(dpi && dpi.mac_block_supported),
@@ -3253,8 +3266,58 @@ const methods = {
 		}
 	},
 
+	automon_save: {
+		args: { enabled: false, max_auto: 32, online_only: false },
+		call: function(req) {
+			let hp = qos.parse_hostpol(readfile(qos.te_file('hostpol')));
+			let max_auto = qos.parse_uint(req.args.max_auto ?? ('' + hp.entries_max), 0, hp.entries_max);
+			if (max_auto == null)
+				return { ok: false, error: `Auto monitor maximum must be 0..${hp.entries_max}` };
+			let en = qos.is_truthy(req.args.enabled ?? '0');
+			let init = '/etc/init.d/rtl9617c-qos-v2-automon';
+			if (access(init, 'x'))
+				system([init, 'stop']);
+
+			let ctx = cursor();
+			ctx.load('rtl9617c_qos_v2');
+			if (ctx.get('rtl9617c_qos_v2', 'automon') == null)
+				ctx.set('rtl9617c_qos_v2', 'automon', 'automon');
+			ctx.set('rtl9617c_qos_v2', 'automon', 'enabled', en ? '1' : '0');
+			ctx.set('rtl9617c_qos_v2', 'automon', 'max_auto', '' + max_auto);
+			ctx.set('rtl9617c_qos_v2', 'automon', 'online_only', qos.is_truthy(req.args.online_only ?? '0') ? '1' : '0');
+			/* Turning off: disable (never delete) auto-created rules, restore the user rules it switched off. */
+			if (!en) {
+				let off = [];
+				let restore = [];
+				ctx.foreach('rtl9617c_qos_v2', 'host', (s) => {
+					if (automon.is_auto(s)) {
+						if (!automon.is_keep(s) && qos.is_truthy(s.enabled ?? '1'))
+							push(off, s['.name']);
+					} else if (automon.is_standby(s)) {
+						push(restore, s['.name']);
+					}
+				});
+				for (let id in off) {
+					ctx.set('rtl9617c_qos_v2', id, 'enabled', '0');
+					ctx.set('rtl9617c_qos_v2', id, 'am_off', '1');
+				}
+				for (let id in restore) {
+					ctx.set('rtl9617c_qos_v2', id, 'enabled', '1');
+					ctx.delete('rtl9617c_qos_v2', id, 'am_off');
+				}
+			}
+			ctx.commit('rtl9617c_qos_v2');
+
+			let rc = en ? 0 : system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
+			if (en && access(init, 'x'))
+				rc = system([init, 'start']);
+			invalidate_runtime_caches();
+			return { ok: rc == 0, code: rc };
+		}
+	},
+
 	host_save: {
-		args: { id: '', enabled: true, name: '', mac: '', action: 'limit', ingress_kbps: 0, egress_kbps: 0, schedule_enabled: false, schedule_days: '1,2,3,4,5,6,7', schedule_start: '22:00', schedule_end: '07:00' },
+		args: { id: '', enabled: true, name: '', mac: '', action: 'limit', ingress_kbps: 0, egress_kbps: 0, schedule_enabled: false, schedule_days: '1,2,3,4,5,6,7', schedule_start: '22:00', schedule_end: '07:00', keep: false },
 		call: function(req) {
 			let mac = qos.normalize_mac(req.args.mac);
 			if (mac == null)
@@ -3283,13 +3346,22 @@ const methods = {
 				? (ctx.get_all('rtl9617c_qos_v2', req_id) || {}) : null;
 
 			let dup_mac = false;
+			let auto_sid = null;
+			let hp_max = qos.parse_hostpol(readfile(qos.te_file('hostpol')));
 			let active_limit_cnt = 0;
+			let am_on = automon.settings(ctx.get_all('rtl9617c_qos_v2', 'automon'), hp_max.entries_max).enabled;
+			let keep = qos.is_truthy(req.args.keep ?? '0');
 			let active_vmeters = 0;
 			let active_blk_cnt = 0;
 			ctx.foreach('rtl9617c_qos_v2', 'host', (s) => {
 				if (s['.name'] == req_id)
 					return;
 				let sm = qos.normalize_mac(s.mac);
+				/* Saving a device that has an auto-created rule takes that rule over. */
+				if (automon.is_auto(s) && sm == mac) {
+					auto_sid = s['.name'];
+					return;
+				}
 				if (sm == mac)
 					dup_mac = true;
 				let nr = qos.normalize_host_rule(s, now_tm);
@@ -3298,7 +3370,9 @@ const methods = {
 				if (nr.action == 'block') {
 					active_blk_cnt++;
 				} else {
-					active_limit_cnt++;
+					/* With auto monitor on, only excluded rules can block a new one. */
+					if (!am_on || automon.is_keep(s))
+						active_limit_cnt++;
 					active_vmeters += (nr.ingress_kbps > 0 ? 1 : 0) + (nr.egress_kbps > 0 ? 1 : 0);
 				}
 			});
@@ -3311,14 +3385,20 @@ const methods = {
 					return { ok: false, error: `Blocked device limit (${qos.HOST_BLOCK_MAX_ENTRIES}) reached` };
 				if (action == 'limit') {
 					let need_vm = (ing > 0 ? 1 : 0) + (egr > 0 ? 1 : 0);
-					if (active_limit_cnt >= qos.HOSTPOL_MAX_ENTRIES)
-						return { ok: false, error: `Host Policing entry limit (${qos.HOSTPOL_MAX_ENTRIES}) reached` };
-					if (active_vmeters + need_vm > qos.HOSTPOL_MAX_VMETERS)
-						return { ok: false, error: `Hardware rate limiter limit (${qos.HOSTPOL_MAX_VMETERS} vmeters) reached` };
+					if (active_limit_cnt >= hp_max.entries_max)
+						return { ok: false, error: `Host Policing entry limit (${hp_max.entries_max}) reached` };
+					if (active_vmeters + need_vm > hp_max.vmeters_max)
+						return { ok: false, error: `Hardware rate limiter limit (${hp_max.vmeters_max} vmeters) reached` };
 				}
 			}
 
-			let sid = old_sec != null ? req_id : ctx.add('rtl9617c_qos_v2', 'host');
+			let sid = old_sec != null ? req_id : (auto_sid ?? ctx.add('rtl9617c_qos_v2', 'host'));
+			if (auto_sid != null && auto_sid != sid)
+				ctx.delete('rtl9617c_qos_v2', auto_sid);
+			ctx.delete('rtl9617c_qos_v2', sid, 'auto');
+			ctx.delete('rtl9617c_qos_v2', sid, 'am_off');
+			if (keep) ctx.set('rtl9617c_qos_v2', sid, 'keep', '1');
+			else ctx.delete('rtl9617c_qos_v2', sid, 'keep');
 			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
 			ctx.set('rtl9617c_qos_v2', sid, 'mac', mac);
 			ctx.set('rtl9617c_qos_v2', sid, 'action', action);
@@ -3368,6 +3448,9 @@ const methods = {
 				return { ok: false, error: 'Rule not found' };
 			let en = qos.is_truthy(req.args.enabled ?? '1');
 			ctx.set('rtl9617c_qos_v2', sid, 'enabled', en ? '1' : '0');
+			/* A manual switch is a user decision; auto monitor must not override it. */
+			ctx.delete('rtl9617c_qos_v2', sid, 'auto');
+			ctx.delete('rtl9617c_qos_v2', sid, 'am_off');
 			ctx.commit('rtl9617c_qos_v2');
 			let rc = system(['/usr/libexec/rtl9617c-qos-v2-apply', 'hostpol-only']);
 			sync_scheduler_service();

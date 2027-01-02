@@ -4047,3 +4047,51 @@ msgstr ""
 
 msgid "Hardware port ingress rate limit (L3TE POL3/Port + L2TE): enforces upload caps on LAN ports even with FE hardware offload enabled, and ingress caps on pon0."
 msgstr ""
+
+msgid "%d total (UL + DL)"
+msgstr ""
+
+msgid "Enter a whole number from 0 to %d."
+msgstr ""
+
+msgid "Auto monitor settings saved."
+msgstr ""
+
+msgid "Auto Device Traffic Monitor"
+msgstr ""
+
+msgid "Monitor devices automatically"
+msgstr ""
+
+msgid "Auto monitor is off."
+msgstr ""
+
+msgid "Auto standby"
+msgstr ""
+
+msgid "Maximum monitored devices"
+msgstr ""
+
+msgid "Never disable by auto monitor"
+msgstr ""
+
+msgid "Devices on: %d of %d (%d protected), %d standby."
+msgstr ""
+
+msgid "Protected"
+msgstr ""
+
+msgid "All rate-limit and monitor rules share this device limit."
+msgstr ""
+
+msgid "Rules without \"Never disable by auto monitor\" may be switched off automatically, including speed limits."
+msgstr ""
+
+msgid "Auto-added rules are monitor-only."
+msgstr ""
+
+msgid "When full, automatically disable offline monitor rules"
+msgstr ""
+
+msgid "Turn off auto monitor? Auto-added rules are disabled (not deleted) and your rules it switched off are switched on again."
+msgstr ""

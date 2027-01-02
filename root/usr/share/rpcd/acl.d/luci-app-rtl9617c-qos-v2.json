@@ -47,6 +47,7 @@
 					"applimit_toggle",
 					"applimit_clear_mib",
 					"host_save",
+					"automon_save",
 					"host_toggle",
 					"host_delete",
 					"host_clear_counters",

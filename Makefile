@@ -105,6 +105,7 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-apply $(1)/usr/libexec/rtl9617c-qos-v2-apply
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-scheduler $(1)/usr/libexec/rtl9617c-qos-v2-scheduler
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-automon $(1)/usr/libexec/rtl9617c-qos-v2-automon
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-autorate $(1)/usr/libexec/rtl9617c-qos-v2-autorate
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-qos-v2-fw4-include $(1)/usr/libexec/rtl9617c-qos-v2-fw4-include
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/libexec/rtl9617c-audit-logger $(1)/usr/libexec/rtl9617c-audit-logger
@@ -116,6 +117,7 @@ define Package/luci-app-rtl9617c-qos-v2/install
 	chmod 0755 $(1)/usr/share/rpcd/ucode/luci.rtl9617c-qos-v2 \
 		   $(1)/etc/init.d/rtl9617c-qos-v2 \
 		   $(1)/etc/init.d/rtl9617c-qos-v2-sched \
+		   $(1)/etc/init.d/rtl9617c-qos-v2-automon \
 		   $(1)/etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		   $(1)/etc/hotplug.d/firewall/90-rtl9617c-qos-v2
 endef
@@ -145,13 +147,15 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 		 /etc/init.d/rtl9617c-audit-nas \
 		 /etc/init.d/rtl9617c-qos-v2 \
 		 /etc/init.d/rtl9617c-qos-v2-sched \
+		 /usr/libexec/rtl9617c-qos-v2-automon \
+		 /etc/init.d/rtl9617c-qos-v2-automon \
 		 /etc/hotplug.d/iface/90-rtl9617c-qos-v2 \
 		 /etc/hotplug.d/firewall/90-rtl9617c-qos-v2; do
 		[ -f "$$f" ] && chmod 0755 "$$f"
 	done
 	[ -f /etc/config/rtl9617c_audit_nas ] && chmod 0600 /etc/config/rtl9617c_audit_nas
 	rm -f /etc/nftables.d/90-rtl9617c-qos.nft
-	for f in qos_v2.uc qos_v2_hw.uc qos_v2_probe.uc audit_event.uc qos_v2_syslog.uc qos_v2_nas.uc; do
+	for f in qos_v2.uc qos_v2_hw.uc qos_v2_probe.uc audit_event.uc qos_v2_syslog.uc qos_v2_nas.uc qos_v2_automon.uc; do
 		[ -f "/usr/share/ucode/rtl9617c/$$f" ] && chmod 0644 "/usr/share/ucode/rtl9617c/$$f"
 	done
 	[ -f /usr/share/rtl9617c-qos-v2/app_signatures.json ] && chmod 0644 /usr/share/rtl9617c-qos-v2/app_signatures.json
